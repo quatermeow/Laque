@@ -98,6 +98,10 @@ struct QuadInst {
     f32 emissive = 0.0f;
     f32 blurSat = 1.0f;
     f32 blurGrain = 0.0f;
+    f32 blurBright = 1.0f;
+    f32 blurContrast = 1.0f;
+    f32 blurVibrancy = 0.0f;
+    f32 blurTintMix = 1.0f;
 };
 
 struct GlyphInst {
@@ -113,7 +117,10 @@ struct GlyphInst {
     f32 clipY = 0.0f;
     f32 clipW = 0.0f;
     f32 clipH = 0.0f;
-    f32 clipRad = 0.0f;
+    f32 clipRadTL = 0.0f;
+    f32 clipRadTR = 0.0f;
+    f32 clipRadBR = 0.0f;
+    f32 clipRadBL = 0.0f;
     u32 color = 0;
     f32 gammaBoost = 1.0f;
     f32 emissive = 0.0f;
@@ -140,6 +147,8 @@ enum class CmdKind : u8 {
     Tris,
     Blur,
     Shader,
+    PushLayer,
+    PopLayer,
 };
 
 struct DrawCmd {
@@ -149,6 +158,8 @@ struct DrawCmd {
     u32 count = 0;
     f32 blurRadius = 0.0f;
     Rect blurRect = {};
+    f32 layerOpacity = 1.0f;
+    bool blurPerElement = false;
 };
 
 struct DrawList {

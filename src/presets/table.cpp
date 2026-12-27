@@ -46,7 +46,7 @@ void table(Context& ui, Str key, Span<const TableColumn> cols, i32 rowCount, f32
                     ui.text(col.title, TextStyle{}.sz(11.5f).wt(Weight::SemiBold)
                         .col(sorted ? t.accent : t.muted).trim());
                     if (sorted) {
-                        ui.icon(state.sortAsc ? Icon::CaretLeft : Icon::CaretDown, 10.0f, t.accent);
+                        ui.icon(state.sortAsc ? Icon::ChevronUp : Icon::ChevronDown, 10.5f, t.accent);
                     }
                 });
                 if (col.sortable && r.clicked) {

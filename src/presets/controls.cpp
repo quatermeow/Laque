@@ -20,17 +20,24 @@ bool toggle(Context& ui, Id id, bool& value, Str label, const ToggleStyle& style
     Color kIdle = style.idleKnob.visible() ? style.idleKnob : Color::hex(0xF0F2F6);
     Color kAct = style.activeKnob.visible() ? style.activeKnob : Color::white();
     Color knobCol = Color::lerpOklab(kIdle, kAct, pos);
-    Border bdr = style.border.visible() ? Border::all(1.0f, style.border)
-        : (t.dark ? Border::all(1.0f, Color::lerpOklab(Color::rgba(255, 255, 255, 30), onBg.withAlpha(0.65f), pos)) : Border{});
+    Border bdr = !style.showBorder ? Border{}
+        : (style.border.visible() ? Border::all(1.0f, style.border)
+        : (t.dark ? Border::all(1.0f, Color::lerpOklab(Color::rgba(255, 255, 255, 30), onBg.withAlpha(0.65f), pos)) : Border{}));
+    Radius trackRad = style.radius >= 0.0f ? Radius::all(style.radius) : Radius::pill();
+    Radius knobRad = style.knobRadius >= 0.0f ? Radius::all(style.knobRadius) : Radius::pill();
 
     Response r = ui.row(id, Style{}.spaced(8.0f).alignMid().clickable(), [&] {
         ui.row(Style{}.size(w, h).padAll(pad).alignMid().fixed()
-            .fill(track).pill().bdr(bdr)
+            .fill(track).round(trackRad).bdr(bdr)
             .rim(t.dark ? Color::rgba(255, 255, 255, 26) : Color::transparent()), [&] {
-            ui.box(Style{}.size(knobSz, knobSz)
+            Style ks = Style{}.size(knobSz, knobSz)
                 .absolute(pad + pos * travel, pad)
-                .fill(knobCol).pill()
-                .shd(Shadow::drop(0.0f, 1.5f, 4.0f, 0.0f, Color::black(0.42f))));
+                .fill(knobCol).round(knobRad)
+                .shd(Shadow::drop(0.0f, 1.5f, 4.0f, 0.0f, Color::black(0.42f)));
+            if (style.knobRingWidth > 0.0f && style.knobRingColor.visible()) {
+                ks.bdr(style.knobRingWidth, style.knobRingColor);
+            }
+            ui.box(ks);
         });
         if (!label.empty()) {
             ui.text(label, TextStyle{}.sz(12.5f).col(t.text));
@@ -86,13 +93,26 @@ bool slider(Context& ui, Id id, f32& value, f32 minV, f32 maxV, f32 width, const
     f32 rowH = knobSz + 8.0f;
     f32 knobY = (rowH - knobSz) * 0.5f;
     f32 drawKnob = knobSz + hv * 1.5f;
+    Radius trackRad = style.radius >= 0.0f ? Radius::all(style.radius) : Radius::pill();
+    Color dotAct = style.activeDotColor.visible() ? style.activeDotColor : flBg;
+    Color dotIdle = style.idleDotColor.visible() ? style.idleDotColor : trBg;
 
     Response r = ui.row(id, Style{}.size(w, rowH).alignMid().fixed().clickable(), [&] {
-        ui.box(Style{}.growW().height(trackH).fill(trBg).pill(), [&] {
-            if (frac > 0.002f) {
-                ui.box(Style{}.size(w * frac, trackH).absolute(0.0f, 0.0f).fill(flBg).pill());
+        ui.box(Style{}.growW().height(trackH).fill(trBg).round(trackRad), [&] {
+            if (style.showFill && frac > 0.002f) {
+                ui.box(Style{}.size(w * frac, trackH).absolute(0.0f, 0.0f).fill(flBg).round(trackRad));
             }
         });
+        if (style.dotMode && style.steps >= 2) {
+            f32 ds = style.dotSize > 1.0f ? style.dotSize : 5.0f;
+            for (i32 i = 0; i < style.steps; ++i) {
+                f32 df = static_cast<f32>(i) / static_cast<f32>(style.steps - 1);
+                bool activeDot = df <= frac + 0.001f;
+                ui.box(Style{}.size(ds, ds)
+                    .absolute(clampf(w * df - ds * 0.5f, 0.0f, w - ds), (rowH - ds) * 0.5f)
+                    .pill().fill(activeDot ? dotAct : dotIdle));
+            }
+        }
         ui.box(Style{}.size(drawKnob, drawKnob)
             .absolute(clampf(w * frac - drawKnob * 0.5f, 0.0f, w - drawKnob), knobY - hv * 0.75f)
             .fill(knBg).pill()
@@ -104,6 +124,10 @@ bool slider(Context& ui, Id id, f32& value, f32 minV, f32 maxV, f32 width, const
         Rect rr = ui.prevRect(id);
         if (rr.w > 1.0f) {
             f32 nf = clampf((ui.mousePos().x - rr.x) / rr.w, 0.0f, 1.0f);
+            if (style.steps >= 2) {
+                f32 denom = static_cast<f32>(style.steps - 1);
+                nf = std::floor(nf * denom + 0.5f) / denom;
+            }
             f32 nv = minV + nf * range;
             if (std::fabs(nv - value) > 0.0001f) {
                 value = nv;

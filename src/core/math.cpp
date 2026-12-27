@@ -110,13 +110,13 @@ Color Color::lerpOklab(Color x, Color y, f32 t) {
     return oklabToRgb(m, lerpf(x.a, y.a, t));
 }
 
-Color Color::fromHsv(f32 h, f32 s, f32 v, f32 a) {
-    h = std::fmod(h, 360.0f);
-    if (h < 0.0f) h += 360.0f;
+Color Color::fromHsv(f32 hDeg, f32 s, f32 v, f32 a) {
+    hDeg = std::fmod(hDeg, 360.0f);
+    if (hDeg < 0.0f) hDeg += 360.0f;
     s = clampf(s, 0.0f, 1.0f);
     v = clampf(v, 0.0f, 1.0f);
     f32 c = v * s;
-    f32 hp = h / 60.0f;
+    f32 hp = hDeg / 60.0f;
     f32 x = c * (1.0f - std::fabs(std::fmod(hp, 2.0f) - 1.0f));
     f32 r = 0.0f;
     f32 g = 0.0f;
@@ -131,20 +131,20 @@ Color Color::fromHsv(f32 h, f32 s, f32 v, f32 a) {
     return { r + m, g + m, b + m, a };
 }
 
-void Color::toHsv(f32& h, f32& s, f32& v) const {
+void Color::toHsv(f32& hDeg, f32& s, f32& v) const {
     f32 mx = std::max(r, std::max(g, b));
     f32 mn = std::min(r, std::min(g, b));
     f32 d = mx - mn;
     v = mx;
     s = mx > 0.0001f ? d / mx : 0.0f;
     if (d < 0.0001f) {
-        h = 0.0f;
+        hDeg = 0.0f;
         return;
     }
-    if (mx == r) h = 60.0f * std::fmod((g - b) / d, 6.0f);
-    else if (mx == g) h = 60.0f * ((b - r) / d + 2.0f);
-    else h = 60.0f * ((r - g) / d + 4.0f);
-    if (h < 0.0f) h += 360.0f;
+    if (mx == r) hDeg = 60.0f * std::fmod((g - b) / d, 6.0f);
+    else if (mx == g) hDeg = 60.0f * ((b - r) / d + 2.0f);
+    else hDeg = 60.0f * ((r - g) / d + 4.0f);
+    if (hDeg < 0.0f) hDeg += 360.0f;
 }
 
 bool pointInRoundedRect(Vec2 p, Rect r, Vec4 radii) {

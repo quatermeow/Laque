@@ -90,6 +90,10 @@ void ContextImpl::processFrameEvents() {
             pressedId = kNoId;
             activeDragId = kNoId;
             break;
+        case EventKind::FileDrop:
+            mouse = { ev.x, ev.y };
+            break;
+        case EventKind::ImeComposition:
         case EventKind::Resize:
         case EventKind::DpiChange:
         case EventKind::FocusGained:
@@ -245,6 +249,7 @@ HitZone Context::hitTestWindow(f32 x, f32 y, f32 resizeBorder) const {
     for (i32 i = static_cast<i32>(c.prevHits.size()) - 1; i >= 0; --i) {
         const HitEntry& h = c.prevHits[static_cast<size_t>(i)];
         if (!h.rect.contains(pt) || !h.clip.contains(pt)) continue;
+        if (!pointInRoundedRect(pt, h.clip, h.clipRad)) continue;
         if (h.interactive) return HitZone::Client;
         if (h.caption) return HitZone::Caption;
     }

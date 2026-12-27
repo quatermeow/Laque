@@ -123,8 +123,8 @@ struct Color {
 
     static Color lerp(Color x, Color y, f32 t);
     static Color lerpOklab(Color x, Color y, f32 t);
-    static Color fromHsv(f32 h, f32 s, f32 v, f32 a = 1.0f);
-    void toHsv(f32& h, f32& s, f32& v) const;
+    static Color fromHsv(f32 hDeg, f32 s, f32 v, f32 a = 1.0f);
+    void toHsv(f32& hDeg, f32& s, f32& v) const;
 };
 
 enum class Ease : u8 {

@@ -102,6 +102,9 @@ bool loadDWriteFontFile(DWriteState& st, Str path, TextFamily slot) {
                     if (SUCCEEDED(font->CreateFontFace(&face)) && face) {
                         if (st.faces[famIdx][w].face) st.faces[famIdx][w].face->Release();
                         fillSlotMetrics(face, st.faces[famIdx][w]);
+                        if (st.italicFaces[famIdx][w].face) st.italicFaces[famIdx][w].face->Release();
+                        st.italicFaces[famIdx][w] = st.faces[famIdx][w];
+                        st.italicFaces[famIdx][w].face->AddRef();
                         ok = true;
                     }
                     font->Release();
@@ -122,6 +125,79 @@ bool loadDWriteFontFile(DWriteState& st, Str path, TextFamily slot) {
         st.cache.clear();
         st.atlas.reset();
     }
+    return ok;
+}
+
+bool loadDWriteFontMemory(DWriteState& st, Span<const u8> data, TextFamily slot) {
+    if (!st.factory || !data.ptr || data.count == 0) return false;
+    IDWriteFactory5* f5 = nullptr;
+    if (FAILED(st.factory->QueryInterface(__uuidof(IDWriteFactory5), reinterpret_cast<void**>(&f5))) || !f5) {
+        return false;
+    }
+    IDWriteInMemoryFontFileLoader* loader = nullptr;
+    HRESULT hr = f5->CreateInMemoryFontFileLoader(&loader);
+    if (FAILED(hr) || !loader) {
+        f5->Release();
+        return false;
+    }
+    hr = f5->RegisterFontFileLoader(loader);
+    if (FAILED(hr)) {
+        loader->Release();
+        f5->Release();
+        return false;
+    }
+    IDWriteFontFile* file = nullptr;
+    hr = loader->CreateInMemoryFontFileReference(
+        f5,
+        data.ptr,
+        static_cast<UINT32>(data.count),
+        nullptr,
+        &file);
+    IDWriteFontSetBuilder1* builder = nullptr;
+    if (SUCCEEDED(hr) && file) hr = f5->CreateFontSetBuilder(&builder);
+    if (SUCCEEDED(hr) && builder) hr = builder->AddFontFile(file);
+    IDWriteFontSet* fontSet = nullptr;
+    if (SUCCEEDED(hr) && builder) hr = builder->CreateFontSet(&fontSet);
+    IDWriteFontCollection1* col = nullptr;
+    if (SUCCEEDED(hr) && fontSet) hr = f5->CreateFontCollectionFromFontSet(fontSet, &col);
+
+    bool ok = false;
+    if (SUCCEEDED(hr) && col && col->GetFontFamilyCount() > 0) {
+        IDWriteFontFamily* fam = nullptr;
+        if (SUCCEEDED(col->GetFontFamily(0, &fam)) && fam) {
+            u32 famIdx = static_cast<u32>(slot) & 1u;
+            for (u32 w = 0; w < 4; ++w) {
+                IDWriteFont* font = nullptr;
+                if (SUCCEEDED(fam->GetFirstMatchingFont(toWeight(static_cast<Weight>(w)), DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, &font)) && font) {
+                    IDWriteFontFace* face = nullptr;
+                    if (SUCCEEDED(font->CreateFontFace(&face)) && face) {
+                        if (st.faces[famIdx][w].face) st.faces[famIdx][w].face->Release();
+                        fillSlotMetrics(face, st.faces[famIdx][w]);
+                        if (st.italicFaces[famIdx][w].face) st.italicFaces[famIdx][w].face->Release();
+                        st.italicFaces[famIdx][w] = st.faces[famIdx][w];
+                        st.italicFaces[famIdx][w].face->AddRef();
+                        ok = true;
+                    }
+                    font->Release();
+                }
+            }
+            fam->Release();
+        }
+    }
+
+    if (col) col->Release();
+    if (fontSet) fontSet->Release();
+    if (builder) builder->Release();
+    if (file) file->Release();
+    if (ok) {
+        st.memLoaders.push_back(loader);
+        st.cache.clear();
+        st.atlas.reset();
+    } else {
+        f5->UnregisterFontFileLoader(loader);
+        loader->Release();
+    }
+    f5->Release();
     return ok;
 }
 

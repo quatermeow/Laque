@@ -85,7 +85,8 @@ float sdRoundBox(vec2 p, vec2 b, vec4 r) {
 }
 
 vec3 srgbToLin(vec3 c) {
-    return pow(max(c, 0.0), vec3(2.2));
+    c = max(c, 0.0);
+    return mix(c / 12.92, pow(max((c + 0.055) / 1.055, vec3(1e-6)), vec3(2.4)), step(vec3(0.04045), c));
 }
 
 void main() {
@@ -181,13 +182,13 @@ layout(location=0) in vec2 aPos;
 layout(location=1) in vec2 aUv;
 layout(location=2) in vec4 aColor;
 layout(location=3) in vec4 aClip;
-layout(location=4) in float aClipRad;
+layout(location=4) in vec4 aClipRad;
 uniform vec2 uView;
 out vec2 vPos;
 out vec2 vUv;
 out vec4 vColor;
 out vec4 vClip;
-out float vClipRad;
+out vec4 vClipRad;
 void main() {
     gl_Position = vec4(aPos.x / uView.x * 2.0 - 1.0, 1.0 - aPos.y / uView.y * 2.0, 0.0, 1.0);
     vPos = aPos;
@@ -204,21 +205,25 @@ in vec2 vPos;
 in vec2 vUv;
 in vec4 vColor;
 in vec4 vClip;
-in float vClipRad;
+in vec4 vClipRad;
 uniform sampler2D uAtlas;
 uniform float uDpi;
 out vec4 oColor;
-float sdClip(vec2 p, vec2 b, float r) {
-    vec2 q = abs(p) - b + r;
-    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
+float sdClip(vec2 p, vec2 b, vec4 r) {
+    r.xy = (p.x > 0.0) ? r.yz : r.xw;
+    r.x = (p.y > 0.0) ? r.y : r.x;
+    vec2 q = abs(p) - b + r.x;
+    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r.x;
 }
 void main() {
     vec2 ch = vClip.zw * 0.5;
     vec2 cp = vPos - (vClip.xy + ch);
-    float cm = clamp(0.5 - sdClip(cp, ch, min(vClipRad, min(ch.x, ch.y))) / max(1.0 / max(uDpi, 1.0), 0.001), 0.0, 1.0);
+    vec4 cr = min(vClipRad, min(ch.x, ch.y));
+    float cm = clamp(0.5 - sdClip(cp, ch, cr) / max(1.0 / max(uDpi, 1.0), 0.001), 0.0, 1.0);
     if (cm <= 0.001) discard;
     float cov = texture(uAtlas, vUv).r;
-    vec3 rgb = pow(max(vColor.rgb, 0.0), vec3(2.2));
+    vec3 c = max(vColor.rgb, 0.0);
+    vec3 rgb = mix(c / 12.92, pow(max((c + 0.055) / 1.055, vec3(1e-6)), vec3(2.4)), step(vec3(0.04045), c));
     float a = cov * vColor.a * cm;
     oColor = vec4(rgb * a, a);
 }
@@ -264,7 +269,8 @@ void main() {
     vec4 cr = min(vClipRad, min(ch.x, ch.y));
     float cm = clamp(0.5 - sdRoundBox(cp, ch, cr) / max(1.0 / max(uDpi, 1.0), 0.001), 0.0, 1.0);
     if (cm <= 0.001) discard;
-    vec3 rgb = pow(max(vColor.rgb, 0.0), vec3(2.2));
+    vec3 c = max(vColor.rgb, 0.0);
+    vec3 rgb = mix(c / 12.92, pow(max((c + 0.055) / 1.055, vec3(1e-6)), vec3(2.4)), step(vec3(0.04045), c));
     float a = vColor.a * cm;
     oColor = vec4(rgb * a, a);
 }

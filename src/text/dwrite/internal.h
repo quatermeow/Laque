@@ -4,6 +4,7 @@
 #include "text/atlas.h"
 #include <backend.h>
 #include <dwrite.h>
+#include <vector>
 #include <windows.h>
 
 namespace laque {
@@ -21,6 +22,8 @@ struct DWriteState {
     IDWriteFactory* factory = nullptr;
     IDWriteFontCollection* sysFonts = nullptr;
     FaceSlot faces[2][4] = {};
+    FaceSlot italicFaces[2][4] = {};
+    std::vector<void*> memLoaders;
     GlyphAtlas atlas{ 2048, 2048 };
     FlatMap<GlyphInfo> cache;
     f32 dpi = 1.0f;
@@ -29,8 +32,9 @@ struct DWriteState {
 
 bool initDWriteFaces(DWriteState& st);
 bool loadDWriteFontFile(DWriteState& st, Str path, TextFamily slot);
+bool loadDWriteFontMemory(DWriteState& st, Span<const u8> data, TextFamily slot);
 void releaseDWriteFaces(DWriteState& st);
-GlyphInfo rasterizeDWriteGlyph(DWriteState& st, u32 cp, TextFamily family, f32 size, Weight weight);
+GlyphInfo rasterizeDWriteGlyph(DWriteState& st, u32 cp, TextFamily family, f32 size, Weight weight, bool italic = false);
 TextEngine* createDWriteTextEngine();
 
 }

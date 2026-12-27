@@ -24,6 +24,7 @@ enum class Icon : u16 {
     PanelBottom,
     ChevronRight,
     ChevronDown,
+    ChevronUp,
     CaretDown,
     CaretLeft,
     CaretRight,

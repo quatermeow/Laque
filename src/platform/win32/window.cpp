@@ -2,6 +2,7 @@
 #include "core/str.h"
 
 #include <dwmapi.h>
+#include <shellapi.h>
 #include <algorithm>
 
 namespace laque {
@@ -58,10 +59,9 @@ public:
             m_st.frameless = false;
         } else {
             if (!desc.resizable) style &= ~(WS_THICKFRAME | WS_MAXIMIZEBOX);
+            if (desc.alwaysOnTop) exStyle |= WS_EX_TOPMOST;
             RECT wr{ 0, 0, desc.width, desc.height };
-            if (!desc.frameless) {
-                AdjustWindowRectEx(&wr, style, FALSE, 0);
-            }
+            if (!desc.frameless) AdjustWindowRectEx(&wr, style, FALSE, 0);
             ww = wr.right - wr.left;
             wh = wr.bottom - wr.top;
             sx = (GetSystemMetrics(SM_CXSCREEN) - ww) / 2;
@@ -91,13 +91,16 @@ public:
                     SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER);
             }
         }
+        if (desc.clickThrough) setWin32ClickThrough(m_st.hwnd, true);
+        if (desc.alwaysOnTop) setWin32AlwaysOnTop(m_st.hwnd, true);
 
         RECT cr{};
         GetClientRect(m_st.hwnd, &cr);
         m_st.width = static_cast<u32>(std::max<LONG>(1, cr.right - cr.left));
         m_st.height = static_cast<u32>(std::max<LONG>(1, cr.bottom - cr.top));
 
-        ShowWindow(m_st.hwnd, SW_SHOW);
+        DragAcceptFiles(m_st.hwnd, TRUE);
+        ShowWindow(m_st.hwnd, desc.startMaximized && !desc.overlay ? SW_SHOWMAXIMIZED : SW_SHOW);
         UpdateWindow(m_st.hwnd);
         return true;
     }
@@ -114,34 +117,34 @@ public:
         m_st.closed = true;
         if (m_st.hwnd) PostMessageW(m_st.hwnd, WM_CLOSE, 0, 0);
     }
-    void minimize() override {
-        if (m_st.hwnd) ShowWindow(m_st.hwnd, SW_MINIMIZE);
-    }
+    void minimize() override { if (m_st.hwnd) ShowWindow(m_st.hwnd, SW_MINIMIZE); }
     void toggleMaximize() override {
         if (!m_st.hwnd) return;
         ShowWindow(m_st.hwnd, IsZoomed(m_st.hwnd) ? SW_RESTORE : SW_MAXIMIZE);
     }
-    bool isMaximized() const override {
-        return m_st.hwnd && IsZoomed(m_st.hwnd) != FALSE;
+    bool isMaximized() const override { return m_st.hwnd && IsZoomed(m_st.hwnd) != FALSE; }
+    bool isMinimized() const override { return m_st.hwnd && IsIconic(m_st.hwnd) != FALSE; }
+    bool isFocused() const override { return m_st.focused; }
+    void focusWindow() override {
+        if (!m_st.hwnd) return;
+        ShowWindow(m_st.hwnd, IsIconic(m_st.hwnd) ? SW_RESTORE : SW_SHOW);
+        SetForegroundWindow(m_st.hwnd);
+        SetFocus(m_st.hwnd);
     }
+    void setMinSize(i32 w, i32 h) override { m_st.minW = w; m_st.minH = h; }
 
     void pollEvents() override {
         MSG msg{};
         while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
-            if (msg.message == WM_QUIT) {
-                m_st.closed = true;
-                break;
-            }
+            if (msg.message == WM_QUIT) { m_st.closed = true; break; }
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
     }
-
     void waitEvents(u32 timeoutMs) override {
         MsgWaitForMultipleObjects(0, nullptr, FALSE, timeoutMs, QS_ALLINPUT);
         pollEvents();
     }
-
     u32 popEvents(Event* out, u32 capacity) override {
         u32 n = static_cast<u32>(m_st.events.size());
         if (n > capacity) n = capacity;
@@ -150,29 +153,19 @@ public:
         return n;
     }
 
-    Vec2 clientSize() const override {
-        return { static_cast<f32>(m_st.width), static_cast<f32>(m_st.height) };
-    }
+    Vec2 clientSize() const override { return { static_cast<f32>(m_st.width), static_cast<f32>(m_st.height) }; }
     f32 dpiScale() const override { return m_st.dpi; }
-    void setCursor(Cursor c) override {
-        m_st.cursor = c;
-        setWin32Cursor(c);
-    }
+    void setCursor(Cursor c) override { m_st.cursor = c; setWin32Cursor(c); }
     void setTitle(Str title) override {
         if (m_st.hwnd) {
             std::wstring w = utf8ToWide(title);
             SetWindowTextW(m_st.hwnd, w.c_str());
         }
     }
-    Str clipboard() override {
-        m_st.clipBuf = getWin32Clipboard(m_st.hwnd);
-        return m_st.clipBuf;
-    }
+    bool hasClipboardText() override { return hasWin32ClipboardText(); }
+    Str clipboard() override { m_st.clipBuf = getWin32Clipboard(m_st.hwnd); return m_st.clipBuf; }
     void setClipboard(Str text) override { setWin32Clipboard(m_st.hwnd, text); }
-    void setHitTest(HitTestFn fn, void* user) override {
-        m_st.hitTest = fn;
-        m_st.hitUser = user;
-    }
+    void setHitTest(HitTestFn fn, void* user) override { m_st.hitTest = fn; m_st.hitUser = user; }
     void setOverlayVisible(bool visible) override {
         if (!m_st.hwnd || !m_st.overlay) return;
         LONG_PTR ex = GetWindowLongPtrW(m_st.hwnd, GWL_EXSTYLE);
@@ -180,8 +173,7 @@ public:
             ex &= ~(WS_EX_TRANSPARENT | WS_EX_NOACTIVATE);
             SetWindowLongPtrW(m_st.hwnd, GWL_EXSTYLE, ex);
             ShowWindow(m_st.hwnd, SW_SHOW);
-            SetWindowPos(m_st.hwnd, HWND_TOPMOST, 0, 0, 0, 0,
-                SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+            SetWindowPos(m_st.hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
             SetForegroundWindow(m_st.hwnd);
         } else {
             ex |= WS_EX_TRANSPARENT | WS_EX_NOACTIVATE;
@@ -189,23 +181,48 @@ public:
             ShowWindow(m_st.hwnd, SW_HIDE);
         }
     }
-    bool isKeyDownGlobal(Key key) const override {
-        int vk = 0;
-        if (key == Key::Insert) vk = VK_INSERT;
-        else if (key == Key::Ctrl) vk = VK_CONTROL;
-        else if (key == Key::Escape) vk = VK_ESCAPE;
-        else if (key >= Key::A && key <= Key::Z) vk = 'A' + (static_cast<int>(key) - static_cast<int>(Key::A));
-        else if (key >= Key::D0 && key <= Key::D9) vk = '0' + (static_cast<int>(key) - static_cast<int>(Key::D0));
-        else if (key >= Key::F1 && key <= Key::F12) vk = VK_F1 + (static_cast<int>(key) - static_cast<int>(Key::F1));
-        if (vk == 0) return false;
-        return (GetAsyncKeyState(vk) & 0x8000) != 0;
+    void setAlwaysOnTop(bool top) override { setWin32AlwaysOnTop(m_st.hwnd, top); }
+    void setClickThrough(bool enabled) override { setWin32ClickThrough(m_st.hwnd, enabled); }
+    void setWindowOpacity(f32 opacity) override { setWin32WindowOpacity(m_st.hwnd, opacity); }
+    void setWindowPos(i32 x, i32 y) override {
+        if (m_st.hwnd) SetWindowPos(m_st.hwnd, nullptr, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
     }
+    Vec2 windowPos() const override {
+        if (!m_st.hwnd) return {};
+        RECT r{};
+        if (GetWindowRect(m_st.hwnd, &r)) return { static_cast<f32>(r.left), static_cast<f32>(r.top) };
+        return {};
+    }
+    Vec2 screenSize() const override { return getWin32ScreenSize(); }
+    Rect workArea() const override { return getWin32WorkArea(m_st.hwnd); }
+    bool isKeyDownGlobal(Key key) const override { return isWin32KeyDownGlobal(key); }
     void* nativeHandle() const override { return m_st.hwnd; }
     f64 timeSeconds() const override {
         LARGE_INTEGER now{};
         QueryPerformanceCounter(&now);
         return static_cast<f64>(now.QuadPart - m_st.start.QuadPart) / static_cast<f64>(m_st.freq.QuadPart);
     }
+    Span<const Str> droppedFiles() const override {
+        return { m_st.dropSpans.data(), static_cast<u32>(m_st.dropSpans.size()) };
+    }
+    void clearDroppedFiles() override { m_st.dropSpans.clear(); m_st.dropStorage.clear(); }
+    Str imeText() const override { return m_st.imeBuf; }
+    u32 imeCursor() const override { return m_st.imeCursorPos; }
+    void setImeRect(Rect r) override { setWin32ImeRect(m_st.hwnd, m_st.dpi, r); }
+    Str openFileDialog(Str title, Str filter) override {
+        m_st.dialogBuf = runWin32FileDialog(m_st.hwnd, false, title, {}, filter);
+        return m_st.dialogBuf;
+    }
+    Str saveFileDialog(Str title, Str defaultName, Str filter) override {
+        m_st.dialogBuf = runWin32FileDialog(m_st.hwnd, true, title, defaultName, filter);
+        return m_st.dialogBuf;
+    }
+    Str pickFolderDialog(Str title) override {
+        m_st.dialogBuf = runWin32FolderDialog(m_st.hwnd, title);
+        return m_st.dialogBuf;
+    }
+    bool openUrl(Str url) override { return openWin32Url(m_st.hwnd, url); }
+    bool revealPath(Str path) override { return revealWin32Path(path); }
 
 private:
     Win32State m_st{};

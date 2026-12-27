@@ -6,6 +6,9 @@
 #if defined(_WIN32)
 #include "platform/win32/internal.h"
 #include "text/dwrite/internal.h"
+#elif defined(__linux__)
+#include "platform/linux/platform.h"
+#include "platform/null/platform.h"
 #else
 #include "platform/null/platform.h"
 #endif
@@ -45,6 +48,9 @@ bool App::init(const AppConfig& config) {
 #if defined(_WIN32)
     s.platform = createWin32Platform();
     s.text = createDWriteTextEngine();
+#elif defined(__linux__)
+    s.platform = createLinuxPlatform();
+    s.text = createNullTextEngine();
 #else
     s.platform = createNullPlatform();
     s.text = createNullTextEngine();
@@ -58,8 +64,11 @@ bool App::init(const AppConfig& config) {
     wd.minHeight = config.minHeight;
     wd.frameless = config.frameless;
     wd.darkTitlebar = config.darkTitlebar;
-    wd.resizable = !config.overlay;
+    wd.resizable = config.resizable && !config.overlay;
     wd.overlay = config.overlay;
+    wd.alwaysOnTop = config.alwaysOnTop;
+    wd.clickThrough = config.clickThrough;
+    wd.startMaximized = config.startMaximized;
 
     if (!s.platform->create(wd)) return false;
     Vec2 sz = s.platform->clientSize();

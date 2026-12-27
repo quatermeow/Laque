@@ -201,6 +201,10 @@ public:
         u32 w = 0, h = 0; std::vector<u8> rgba;
         return loadImageRgba(path, w, h, rgba) ? createTextureRgba(w, h, rgba.data()) : kNoTexture;
     }
+    TextureId loadTextureFromMemory(Span<const u8> data) override {
+        u32 w = 0, h = 0; std::vector<u8> rgba;
+        return loadImageRgbaFromMemory(data, w, h, rgba) ? createTextureRgba(w, h, rgba.data()) : kNoTexture;
+    }
     Vec2 textureSize(TextureId tex) const override {
         if (tex == kNoTexture || tex > m_textures.size()) return {};
         return { static_cast<f32>(m_textures[tex - 1].w), static_cast<f32>(m_textures[tex - 1].h) };

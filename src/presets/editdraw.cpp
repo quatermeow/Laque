@@ -132,6 +132,15 @@ void drawEditorView(Context& dui, EditorState& state, const EditorStyle& style,
     if (foc) {
         f32 cy = drawRect.y + tp + static_cast<f32>(state.caret.line) * lineH - state.scrollY;
         f32 cx = tax + editorMeasureColX(dui, state.buf.lines[state.caret.line], state.caret.col, ts) - state.scrollX;
+        dui.setImeRect({ cx, cy + lineH, 2.0f, lineH });
+        Str ime = dui.imeText();
+        if (!ime.empty()) {
+            TextMetrics im = dui.measureText(ime, ts, 0.0f);
+            emitClipRect({ cx, cy, im.width + 2.0f, lineH }, dt.surface);
+            TextStyle its = ts;
+            its.underline = true;
+            dui.emitText(ime, { cx, cy }, its, tClip, 0.0f, drawLayer);
+        }
         if (std::fmod(state.blinkTime, 1.05f) < 0.62f && tClip.contains({ cx, cy + 4.0f })) {
             emitClipRect({ cx, cy + 2.0f, 1.8f, lineH - 4.0f }, dt.accent, Radius::all(1.0f));
         }

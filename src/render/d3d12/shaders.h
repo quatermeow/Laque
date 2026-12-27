@@ -1,5 +1,6 @@
 #pragma once
 
+#include "render/core/plan.h"
 #include <draw.h>
 #include <algorithm>
 #include <cmath>
@@ -20,26 +21,23 @@ struct D12Vert {
     f32 mode, op, blur, pad;
 };
 
-inline void unpackRgba(u32 p, f32& r, f32& g, f32& b, f32& a) {
-    r = static_cast<f32>(p & 255u) / 255.0f;
-    g = static_cast<f32>((p >> 8) & 255u) / 255.0f;
-    b = static_cast<f32>((p >> 16) & 255u) / 255.0f;
-    a = static_cast<f32>((p >> 24) & 255u) / 255.0f;
-}
-
 inline void buildVerts(const DrawList& list, std::vector<D12Vert>& out) {
     out.clear();
+    rcore::LayerOpTable ops;
+    rcore::resolveLayerOpacities(list, ops);
     for (u32 i = 0; i < list.cmdCount; ++i) {
         const DrawCmd& cmd = list.cmds[i];
         if (cmd.kind == CmdKind::Quads) {
             for (u32 k = 0; k < cmd.count; ++k) {
-                const QuadInst& q = list.quads[cmd.offset + k];
-                f32 pad = q.kind == QuadShadow ? (q.shdBlur * 1.4f + std::fabs(q.shdSpread) + 4.0f) : 1.5f;
+                u32 idx = cmd.offset + k;
+                const QuadInst& q = list.quads[idx];
+                f32 lop = ops.quadOp[idx];
+                f32 pad = rcore::quadBoundsPad(q);
                 f32 x0 = q.x - pad, y0 = q.y - pad, x1 = q.x + q.w + pad, y1 = q.y + q.h + pad;
                 f32 r0, g0, b0, a0, r1, g1, b1, a1, br, bg, bb, ba;
-                unpackRgba(q.kind == QuadShadow || q.kind == QuadInsetShadow ? q.shadowColor : q.bg0, r0, g0, b0, a0);
-                unpackRgba(q.bg1, r1, g1, b1, a1);
-                unpackRgba(q.borderColor, br, bg, bb, ba);
+                rcore::unpackRgba(q.kind == QuadShadow || q.kind == QuadInsetShadow ? q.shadowColor : q.bg0, r0, g0, b0, a0);
+                rcore::unpackRgba(q.bg1, r1, g1, b1, a1);
+                rcore::unpackRgba(q.borderColor, br, bg, bb, ba);
                 f32 mode = 0.0f;
                 if (q.kind == QuadShadow) mode = 1.0f;
                 else if (q.kind == QuadInsetShadow) mode = 4.0f;
@@ -50,26 +48,30 @@ inline void buildVerts(const DrawList& list, std::vector<D12Vert>& out) {
                     out.push_back({ pts[t][0], pts[t][1], r0, g0, b0, a0, r1, g1, b1, a1, br, bg, bb, ba,
                         q.x, q.y, q.w, q.h, q.radTL, q.radTR, q.radBR, q.radBL,
                         q.bdrT, q.bdrR, q.bdrB, q.bdrL, q.clipX, q.clipY, q.clipW, q.clipH,
-                        q.clipRadTL, q.clipRadTR, q.clipRadBR, q.clipRadBL, mode, q.opacity, q.shdBlur, gPack });
+                        q.clipRadTL, q.clipRadTR, q.clipRadBR, q.clipRadBL, mode, q.opacity * lop, q.shdBlur, gPack });
                 }
             }
         } else if (cmd.kind == CmdKind::Glyphs) {
             for (u32 k = 0; k < cmd.count; ++k) {
-                const GlyphInst& g = list.glyphs[cmd.offset + k];
+                u32 idx = cmd.offset + k;
+                const GlyphInst& g = list.glyphs[idx];
                 f32 r, gg, b, a;
-                unpackRgba(g.color, r, gg, b, a);
+                rcore::unpackRgba(g.color, r, gg, b, a);
+                a *= ops.glyphOp[idx];
                 f32 uvs[6][2] = { {0,0},{1,0},{1,1},{0,0},{1,1},{0,1} };
                 for (int t = 0; t < 6; ++t) {
                     out.push_back({ g.x + uvs[t][0] * g.w, g.y + uvs[t][1] * g.h, r, gg, b, a, 0,0,0,0, 0,0,0,0,
                         0,0,0,0, lerpf(g.u0, g.u1, uvs[t][0]), lerpf(g.v0, g.v1, uvs[t][1]), 0,0,
-                        0,0,0,0, g.clipX, g.clipY, g.clipW, g.clipH, g.clipRad, g.clipRad, g.clipRad, g.clipRad, 2.0f, 1.0f, 0.0f, 0.0f });
+                        0,0,0,0, g.clipX, g.clipY, g.clipW, g.clipH, g.clipRadTL, g.clipRadTR, g.clipRadBR, g.clipRadBL, 2.0f, 1.0f, 0.0f, 0.0f });
                 }
             }
         } else if (cmd.kind == CmdKind::Tris) {
             for (u32 k = 0; k < cmd.count; ++k) {
-                const TriVert& tv = list.tris[cmd.offset + k];
+                u32 idx = cmd.offset + k;
+                const TriVert& tv = list.tris[idx];
                 f32 r, g, b, a;
-                unpackRgba(tv.color, r, g, b, a);
+                rcore::unpackRgba(tv.color, r, g, b, a);
+                a *= ops.triOp[idx];
                 out.push_back({ tv.x, tv.y, r, g, b, a, 0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,0,
                     tv.clipX, tv.clipY, tv.clipW, tv.clipH, tv.clipRadTL, tv.clipRadTR, tv.clipRadBR, tv.clipRadBL, 3.0f, 1.0f, 0.0f, 0.0f });
             }
@@ -116,7 +118,8 @@ struct PSIn {
 };
 
 float3 srgbToLin(float3 c) {
-    return pow(max(c, 0.0), 2.2);
+    c = max(c, 0.0);
+    return lerp(c / 12.92, pow(max((c + 0.055) / 1.055, 1e-6), 2.4), step(0.04045, c));
 }
 
 float sdRoundBox(float2 p, float2 b, float4 r) {

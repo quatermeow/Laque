@@ -15,7 +15,7 @@ DWRITE_FONT_WEIGHT toDWriteWeight(Weight w) {
     return DWRITE_FONT_WEIGHT_REGULAR;
 }
 
-bool loadFaceByNames(DWriteState& st, const wchar_t* const* names, u32 count, Weight weight, FaceSlot& out) {
+bool loadFaceByNames(DWriteState& st, const wchar_t* const* names, u32 count, Weight weight, DWRITE_FONT_STYLE style, FaceSlot& out) {
     for (u32 i = 0; i < count; ++i) {
         UINT32 idx = 0;
         BOOL exists = FALSE;
@@ -26,7 +26,7 @@ bool loadFaceByNames(DWriteState& st, const wchar_t* const* names, u32 count, We
         HRESULT hr = fam->GetFirstMatchingFont(
             toDWriteWeight(weight),
             DWRITE_FONT_STRETCH_NORMAL,
-            DWRITE_FONT_STYLE_NORMAL,
+            style,
             &font);
         fam->Release();
         if (FAILED(hr) || !font) continue;
@@ -55,10 +55,18 @@ bool initDWriteFaces(DWriteState& st) {
     const wchar_t* monoNames[] = { L"Cascadia Mono", L"Cascadia Code", L"Consolas", L"Courier New" };
     for (u32 w = 0; w < 4; ++w) {
         Weight wt = static_cast<Weight>(w);
-        if (!loadFaceByNames(st, sansNames, 3, wt, st.faces[0][w])) return false;
-        if (!loadFaceByNames(st, monoNames, 4, wt, st.faces[1][w])) {
+        if (!loadFaceByNames(st, sansNames, 3, wt, DWRITE_FONT_STYLE_NORMAL, st.faces[0][w])) return false;
+        if (!loadFaceByNames(st, monoNames, 4, wt, DWRITE_FONT_STYLE_NORMAL, st.faces[1][w])) {
             st.faces[1][w] = st.faces[0][w];
             st.faces[1][w].face->AddRef();
+        }
+        if (!loadFaceByNames(st, sansNames, 3, wt, DWRITE_FONT_STYLE_ITALIC, st.italicFaces[0][w])) {
+            st.italicFaces[0][w] = st.faces[0][w];
+            st.italicFaces[0][w].face->AddRef();
+        }
+        if (!loadFaceByNames(st, monoNames, 4, wt, DWRITE_FONT_STYLE_ITALIC, st.italicFaces[1][w])) {
+            st.italicFaces[1][w] = st.faces[1][w];
+            st.italicFaces[1][w].face->AddRef();
         }
     }
     return true;
@@ -71,13 +79,27 @@ void releaseDWriteFaces(DWriteState& st) {
                 st.faces[f][w].face->Release();
                 st.faces[f][w].face = nullptr;
             }
+            if (st.italicFaces[f][w].face) {
+                st.italicFaces[f][w].face->Release();
+                st.italicFaces[f][w].face = nullptr;
+            }
         }
+    }
+    if (st.factory && !st.memLoaders.empty()) {
+        for (void* p : st.memLoaders) {
+            auto* loader = static_cast<IDWriteFontFileLoader*>(p);
+            st.factory->UnregisterFontFileLoader(loader);
+            loader->Release();
+        }
+        st.memLoaders.clear();
     }
 }
 
-GlyphInfo rasterizeDWriteGlyph(DWriteState& st, u32 cp, TextFamily family, f32 size, Weight weight) {
+GlyphInfo rasterizeDWriteGlyph(DWriteState& st, u32 cp, TextFamily family, f32 size, Weight weight, bool italic) {
     GlyphInfo info{};
-    const FaceSlot& fs = st.faces[static_cast<u32>(family) & 1u][static_cast<u32>(weight) & 3u];
+    u32 fi = static_cast<u32>(family) & 1u;
+    u32 wi = static_cast<u32>(weight) & 3u;
+    const FaceSlot& fs = (italic && st.italicFaces[fi][wi].face) ? st.italicFaces[fi][wi] : st.faces[fi][wi];
     if (!fs.face || !st.factory) return info;
 
     UINT32 ucp = cp;

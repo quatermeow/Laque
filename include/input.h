@@ -38,6 +38,9 @@ enum class Key : u16 {
     Minus,
     Equal,
     F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12,
+    Shift,
+    Alt,
+    Super,
 };
 
 enum Mod : u8 {
@@ -78,6 +81,8 @@ enum class EventKind : u8 {
     DpiChange,
     FocusLost,
     FocusGained,
+    ImeComposition,
+    FileDrop,
 };
 
 struct Event {

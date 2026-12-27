@@ -54,7 +54,7 @@ public:
             curW += adv + style.tracking;
         }
         if (curW > maxW) maxW = curW;
-        return { maxW, static_cast<f32>(lines) * lh, ascent(style), style.size * 0.2f, lh };
+        return { maxW, static_cast<f32>(lines) * lh, ascent(style), style.size * 0.2f, lh, style.size * 0.72f };
     }
     GlyphInfo glyph(u32 cp, TextFamily family, f32 size, Weight weight) override {
         GlyphInfo g{};

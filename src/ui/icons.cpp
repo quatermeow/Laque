@@ -2,12 +2,18 @@
 
 namespace laque {
 
-void emitIconGeometry(ContextImpl& ctx, Icon icon, Rect r, Color color, Rect clip, u8 layer) {
+void emitIconGeometry(ContextImpl& ctx, Icon icon, Rect r, Color color, Rect clip, Vec4 clipRad, u8 layer) {
+    emitIconGeometryXform(ctx, icon, r, color, clip, clipRad, 0.0f, { 1.0f, 1.0f }, 1.0f, 0.0f, layer);
+}
+
+void emitIconGeometryXform(ContextImpl& ctx, Icon icon, Rect r, Color color, Rect clip, Vec4 clipRad, f32 rotDeg, Vec2 scale, f32 strokeMul, f32 emissive, u8 layer) {
     if (icon == Icon::None || !color.visible() || r.empty()) return;
-    if (intersectRect(r, clip).empty()) return;
+    if (intersectRect(r.outset(r.w), clip).empty()) return;
     f32 side = r.w < r.h ? r.w : r.h;
     Rect sq = { r.x + (r.w - side) * 0.5f, r.y + (r.h - side) * 0.5f, side, side };
-    IconPen p{ ctx, sq, clip, layer, color, color.pack(), color.withAlpha(0.0f).pack(), side / 24.0f };
+    f32 rad = rotDeg * 0.0174532925f;
+    IconPen p{ ctx, sq, clip, clipRad, layer, color, color.pack(), color.withAlpha(0.0f).pack(), side / 24.0f,
+        std::cos(rad), std::sin(rad), scale.x, scale.y, strokeMul > 0.1f ? strokeMul : 1.0f, emissive };
     if (emitExtraIcon(p, icon)) return;
 
     switch (icon) {
@@ -128,6 +134,11 @@ void emitIconGeometry(ContextImpl& ctx, Icon icon, Rect r, Color color, Rect cli
     case Icon::ChevronDown: {
         p.line(6, 9, 12, 15, 1.75f);
         p.line(12, 15, 18, 9, 1.75f);
+        break;
+    }
+    case Icon::ChevronUp: {
+        p.line(6, 15, 12, 9, 1.75f);
+        p.line(12, 9, 18, 15, 1.75f);
         break;
     }
     case Icon::CaretDown: {

@@ -316,4 +316,47 @@ void contextMenu(Context& ui, Id id, bool& open, Vec2 pos, const Context::Fn& it
     if (open && dismiss) open = false;
 }
 
+void popup(Context& ui, Id id, Rect anchor, bool& open, const PopupOpts& opts, const Context::Fn& body) {
+    f32 popAnim = ui.anim(hashCombine(id, hashId("pop_anim")), open ? 1.0f : 0.0f, AnimSpec::timed(0.11f, Ease::OutCubic));
+    if (!open && popAnim < 0.03f) return;
+    if (open && opts.closeOnEsc && ui.keyPressed(Key::Escape, ModNone)) open = false;
+
+    const Theme& t = ui.theme();
+    Vec2 vp = ui.viewport();
+    f32 w = opts.width > 40.0f ? opts.width : 40.0f;
+    f32 estH = opts.estHeight > 24.0f ? opts.estHeight : 24.0f;
+    f32 px = clampf(anchor.x, 6.0f, std::max(6.0f, vp.x - w - 6.0f));
+    f32 belowY = anchor.bottom() + opts.gap;
+    f32 aboveY = anchor.y - estH - opts.gap;
+    f32 py = (opts.flipUp && belowY + estH + 6.0f > vp.y && aboveY >= 6.0f)
+        ? aboveY
+        : clampf(belowY, 6.0f, std::max(6.0f, vp.y - estH - 6.0f));
+    f32 offY = (1.0f - popAnim) * -4.0f;
+
+    Color bg = opts.bg.visible() ? opts.bg : t.elevated.withAlpha(t.dark ? 0.96f : 0.98f);
+    Color bdr = opts.border.visible() ? opts.border : t.borderStrong;
+
+    bool dismiss = false;
+    auto draw = [&] {
+        ui.col(id, Style{}.width(w).padAll(opts.pad)
+            .absolute(px, py + offY, opts.layer)
+            .fill(bg).round(opts.radius)
+            .bdr(1.0f, bdr)
+            .shd(Shadow::drop(0.0f, 12.0f, 32.0f, -4.0f, Color::black(t.dark ? 0.62f : 0.16f)))
+            .rim(t.rim).glassBlur(16.0f).clipped()
+            .alpha(clampf(popAnim, 0.0f, 1.0f))
+            .clickable(Cursor::Arrow), body);
+    };
+    if (opts.closeOnOutside) {
+        ui.overlay(opts.layer, Color::transparent(), draw, &dismiss);
+        if (open && dismiss) open = false;
+    } else {
+        draw();
+    }
+}
+
+void popup(Context& ui, Str key, Rect anchor, bool& open, const PopupOpts& opts, const Context::Fn& body) {
+    popup(ui, ui.makeId(key), anchor, open, opts, body);
+}
+
 }

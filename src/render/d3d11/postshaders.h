@@ -101,6 +101,27 @@ float4 psComposite(VSOut inp) : SV_Target {
 }
 )";
 
+inline constexpr const char* kLayerCompShaderSrc = R"(
+cbuffer LayerCB : register(b0) {
+    float opacity;
+    float lp0;
+    float lp1;
+    float lp2;
+};
+
+Texture2D gLayer : register(t0);
+SamplerState gLinear : register(s0);
+
+struct VSOut {
+    float4 pos : SV_Position;
+    float2 uv : TEXCOORD0;
+};
+
+float4 psLayerComp(VSOut inp) : SV_Target {
+    return gLayer.Sample(gLinear, inp.uv) * opacity;
+}
+)";
+
 inline constexpr const char* kShaderBoxVSSrc = R"(
 cbuffer FrameCB : register(b0) {
     float viewW;
@@ -220,11 +241,13 @@ float3 lqPalette(float t, float3 a, float3 b, float3 c, float3 d) {
 }
 
 float3 lqSrgbToLin(float3 c) {
-    return pow(max(c, 0.0), 2.2);
+    c = max(c, 0.0);
+    return lerp(c / 12.92, pow(max((c + 0.055) / 1.055, 1e-6), 2.4), step(0.04045, c));
 }
 
 float3 lqLinToSrgb(float3 c) {
-    return pow(max(c, 0.0), 1.0 / 2.2);
+    c = max(c, 0.0);
+    return lerp(c * 12.92, 1.055 * pow(max(c, 1e-6), 1.0 / 2.4) - 0.055, step(0.0031308, c));
 }
 
 float lqDither(float2 pos) {

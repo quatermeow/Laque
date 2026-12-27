@@ -89,6 +89,17 @@ struct LayerBuckets {
     }
 };
 
+struct ClipEntry {
+    Rect rect = {};
+    Vec4 rad = {};
+};
+
+struct Transform2D {
+    Vec2 translate = {};
+    f32 rotRad = 0.0f;
+    Vec2 scale = { 1.0f, 1.0f };
+};
+
 struct DragValue {
     Id id = kNoId;
     f32* ptr = nullptr;
@@ -117,7 +128,12 @@ struct ContextImpl {
     std::vector<HitEntry> hits;
     std::vector<HitEntry> prevHits;
     std::vector<u32> layerStack;
+    std::vector<ClipEntry> clipStack;
+    std::vector<f32> opacityStack;
+    std::vector<bool> disabledStack;
+    std::vector<Transform2D> transformStack;
     std::vector<Id> idStack;
+    Response lastResp{};
     std::vector<u32> textChars;
     std::vector<Event> events;
     std::vector<Event> frameEvents;
@@ -178,6 +194,18 @@ struct ContextImpl {
     f32 caretBlinkAccum = 0.0f;
     bool hasFocusedText = false;
 
+    Id dragSrcId = kNoId;
+    Id dragCandidateId = kNoId;
+    Vec2 dragCandidateStart = {};
+    std::string dragTag;
+    const void* dragData = nullptr;
+    u32 dragDataSize = 0;
+    u64 dragValue = 0;
+    bool dragActive = false;
+    std::function<void()> dragPreviewFn;
+    bool dragDropReady = false;
+    std::vector<u32> windowOrder;
+
     void processFrameEvents();
     void updateHitTesting();
     void updateScrollInertia();
@@ -192,9 +220,14 @@ void emitGlyphRaw(ContextImpl& ctx, const GlyphInst& g, u8 layer);
 void emitTriRaw(ContextImpl& ctx, const TriVert& a, const TriVert& b, const TriVert& c, u8 layer);
 void emitBlurRaw(ContextImpl& ctx, Rect r, f32 radius, u8 layer);
 void emitShaderRaw(ContextImpl& ctx, const ShaderCall& call, u8 layer);
+void emitPushLayerRaw(ContextImpl& ctx, f32 opacity, u8 layer);
+void emitPopLayerRaw(ContextImpl& ctx, u8 layer);
 
-void emitIconGeometry(ContextImpl& ctx, Icon icon, Rect r, Color color, Rect clip, u8 layer);
-void emitStyledText(ContextImpl& ctx, Str text, Vec2 pos, const TextStyle& style, Rect clip, f32 clipRad, u8 layer);
-void emitStyledTextSpans(ContextImpl& ctx, Span<const TextSpan> spans, Vec2 pos, const TextStyle& style, Rect clip, f32 clipRad, u8 layer);
+void emitIconGeometry(ContextImpl& ctx, Icon icon, Rect r, Color color, Rect clip, Vec4 clipRad, u8 layer);
+void emitIconGeometryXform(ContextImpl& ctx, Icon icon, Rect r, Color color, Rect clip, Vec4 clipRad, f32 rotDeg, Vec2 scale, f32 strokeMul, f32 emissive, u8 layer);
+void emitStyledText(ContextImpl& ctx, Str text, Vec2 pos, const TextStyle& style, Rect clip, Vec4 clipRad, u8 layer);
+void emitStyledTextSpans(ContextImpl& ctx, Span<const TextSpan> spans, Vec2 pos, const TextStyle& style, Rect clip, Vec4 clipRad, u8 layer);
+Vec2 applyTransformStack(const ContextImpl& ctx, Vec2 p);
+void finalizeDragDrop(ContextImpl& ctx);
 
 }

@@ -5,6 +5,12 @@ namespace laque {
 u32 Context::beginNode(Id id, const Style& style) {
     ContextImpl& c = *m_impl;
     Style st = style;
+    if (!c.opacityStack.empty()) st.opacity *= c.opacityStack.back();
+    if (!c.disabledStack.empty() && c.disabledStack.back()) {
+        st.interactive = false;
+        st.focusable = false;
+        st.opacity *= 0.5f;
+    }
     u8 curLayer = c.layerStack.empty() ? 0 : static_cast<u8>(c.layerStack.back());
     if (st.layer < curLayer) st.layer = curLayer;
     u32 idx = c.tree.push(id, NodeKind::Box, st);
@@ -77,149 +83,6 @@ u32 Context::addCustomNode(Id id, const Style& style, std::function<void(Context
     return idx;
 }
 
-void Context::emitQuad(const QuadInst& q, u8 layer) {
-    emitQuadRaw(*m_impl, q, layer);
-}
-
-void Context::emitRect(Rect r, Color bg, Radius rad, Border bdr, u8 layer) {
-    QuadInst q{};
-    q.x = r.x;
-    q.y = r.y;
-    q.w = r.w;
-    q.h = r.h;
-    q.clipW = m_impl->viewW;
-    q.clipH = m_impl->viewH;
-    q.radTL = rad.tl;
-    q.radTR = rad.tr;
-    q.radBR = rad.br;
-    q.radBL = rad.bl;
-    q.bdrT = bdr.t;
-    q.bdrR = bdr.r;
-    q.bdrB = bdr.b;
-    q.bdrL = bdr.l;
-    q.bg0 = bg.pack();
-    q.bg1 = q.bg0;
-    q.borderColor = bdr.color.pack();
-    q.opacity = 1.0f;
-    q.kind = QuadSolid;
-    emitQuadRaw(*m_impl, q, layer);
-}
-
-void Context::emitBorderRect(Rect r, Border bdr, Radius rad, u8 layer) {
-    emitRect(r, Color::transparent(), rad, bdr, layer);
-}
-
-void Context::emitShadow(Rect r, Shadow shd, Radius rad, bool inset, u8 layer) {
-    QuadInst q{};
-    q.x = r.x;
-    q.y = r.y;
-    q.w = r.w;
-    q.h = r.h;
-    q.clipW = m_impl->viewW;
-    q.clipH = m_impl->viewH;
-    q.radTL = rad.tl;
-    q.radTR = rad.tr;
-    q.radBR = rad.br;
-    q.radBL = rad.bl;
-    q.shadowColor = shd.color.pack();
-    q.shdOx = shd.ox;
-    q.shdOy = shd.oy;
-    q.shdBlur = shd.blur;
-    q.shdSpread = shd.spread;
-    q.opacity = 1.0f;
-    q.kind = inset ? QuadInsetShadow : QuadShadow;
-    emitQuadRaw(*m_impl, q, layer);
-}
-
-void Context::emitText(Str text, Vec2 pos, const TextStyle& style, Rect clip, f32 clipRad, u8 layer) {
-    emitStyledText(*m_impl, text, pos, style, clip, clipRad, layer);
-}
-
-void Context::emitTextSpans(Span<const TextSpan> spans, Vec2 pos, const TextStyle& style, Rect clip, f32 clipRad, u8 layer) {
-    emitStyledTextSpans(*m_impl, spans, pos, style, clip, clipRad, layer);
-}
-
-void Context::emitIcon(Icon icon, Rect r, Color color, Rect clip, u8 layer) {
-    emitIconGeometry(*m_impl, icon, r, color, clip, layer);
-}
-
-void Context::emitTri(const TriVert& a, const TriVert& b, const TriVert& c, u8 layer) {
-    emitTriRaw(*m_impl, a, b, c, layer);
-}
-
-void Context::emitBlur(Rect r, f32 radius, u8 layer) {
-    emitBlurRaw(*m_impl, r, radius, layer);
-}
-
-void Context::emitImage(TextureId tex, Rect r, Rect clip, Vec4 clipRad, Radius rad, ImageFit fit, Color tint, f32 emissive, u8 layer) {
-    if (tex == kNoTexture || r.empty()) return;
-    QuadInst q{};
-    q.x = r.x;
-    q.y = r.y;
-    q.w = r.w;
-    q.h = r.h;
-    q.clipX = clip.x;
-    q.clipY = clip.y;
-    q.clipW = clip.w;
-    q.clipH = clip.h;
-    q.clipRadTL = clipRad.x;
-    q.clipRadTR = clipRad.y;
-    q.clipRadBR = clipRad.z;
-    q.clipRadBL = clipRad.w;
-    q.radTL = rad.tl;
-    q.radTR = rad.tr;
-    q.radBR = rad.br;
-    q.radBL = rad.bl;
-    q.bg0 = tint.pack();
-    q.bg1 = q.bg0;
-    q.opacity = 1.0f;
-    q.kind = QuadImage;
-    q.texId = tex;
-    q.emissive = emissive;
-    Vec2 ts = textureSize(tex);
-    if (ts.x > 0.5f && ts.y > 0.5f && fit != ImageFit::Fill) {
-        f32 boxAspect = r.w / r.h;
-        f32 texAspect = ts.x / ts.y;
-        if (fit == ImageFit::Cover) {
-            if (texAspect > boxAspect) {
-                f32 frac = boxAspect / texAspect;
-                q.u0 = (1.0f - frac) * 0.5f;
-                q.u1 = 1.0f - q.u0;
-            } else {
-                f32 frac = texAspect / boxAspect;
-                q.v0 = (1.0f - frac) * 0.5f;
-                q.v1 = 1.0f - q.v0;
-            }
-        } else if (fit == ImageFit::Contain) {
-            if (texAspect > boxAspect) {
-                f32 nh = r.w / texAspect;
-                q.y += (r.h - nh) * 0.5f;
-                q.h = nh;
-            } else {
-                f32 nw = r.h * texAspect;
-                q.x += (r.w - nw) * 0.5f;
-                q.w = nw;
-            }
-        }
-    }
-    emitQuadRaw(*m_impl, q, layer);
-}
-
-void Context::emitShader(ShaderId shader, Rect r, Rect clip, Vec4 clipRad, Radius rad, const ShaderParams& params, f32 opacity, f32 emissive, u8 layer, TextureId tex) {
-    if (shader == kNoShader || r.empty()) return;
-    ShaderCall call{};
-    call.shader = shader;
-    call.texId = tex;
-    call.rect = r;
-    call.clip = clip;
-    call.clipRad = clipRad;
-    call.radius = rad.vec4();
-    call.opacity = opacity;
-    call.emissive = emissive;
-    call.params = params;
-    emitShaderRaw(*m_impl, call, layer);
-}
-
 Response Context::box(Id id, const Style& style, const Fn& children) {
     beginNode(id, style);
     if (children) children();
@@ -274,6 +137,29 @@ Response Context::scroll(Str key, const Style& style, const Fn& children) {
     return scroll(makeId(key), style, children);
 }
 
+Response Context::scrollX(Id id, const Style& style, const Fn& children) {
+    Style s = style;
+    s.scrollX = true;
+    s.clip = true;
+    return box(id, s, children);
+}
+
+Response Context::scrollX(Str key, const Style& style, const Fn& children) {
+    return scrollX(makeId(key), style, children);
+}
+
+Response Context::scrollXY(Id id, const Style& style, const Fn& children) {
+    Style s = style;
+    s.scrollX = true;
+    s.scrollY = true;
+    s.clip = true;
+    return box(id, s, children);
+}
+
+Response Context::scrollXY(Str key, const Style& style, const Fn& children) {
+    return scrollXY(makeId(key), style, children);
+}
+
 Response Context::canvas(Id id, const Style& style, CanvasFn drawFn) {
     addCustomNode(id, style, std::move(drawFn));
     endNode();
@@ -295,7 +181,7 @@ void Context::virtualList(Id id, i32 count, f32 itemH, const Style& style, const
     }
     ScrollState ss = scrollState(id);
     f32 viewH = ss.viewH > 1.0f ? ss.viewH : m_impl->viewH;
-    f32 gap = style.gap;
+    f32 gap = style.rGap >= 0.0f ? style.rGap : style.gap;
     f32 stride = itemH + gap;
     i32 first = static_cast<i32>(ss.y / stride) - 2;
     if (first < 0) first = 0;
@@ -312,9 +198,7 @@ void Context::virtualList(Id id, i32 count, f32 itemH, const Style& style, const
     s.scrollY = true;
     s.clip = true;
     scroll(id, s, [&] {
-        if (topPad > 0.5f) {
-            box(Style{}.wPct(1.0f).height(topPad).fixed());
-        }
+        if (topPad > 0.5f) box(Style{}.wPct(1.0f).height(topPad).fixed());
         pushId(id);
         for (i32 i = first; i < last; ++i) {
             pushId(i);
@@ -322,9 +206,7 @@ void Context::virtualList(Id id, i32 count, f32 itemH, const Style& style, const
             popId();
         }
         popId();
-        if (botPad > 0.5f) {
-            box(Style{}.wPct(1.0f).height(botPad).fixed());
-        }
+        if (botPad > 0.5f) box(Style{}.wPct(1.0f).height(botPad).fixed());
     });
 }
 
@@ -335,12 +217,7 @@ void Context::virtualList(Str key, i32 count, f32 itemH, const Style& style, con
 void Context::overlay(u8 layer, Color backdrop, const Fn& children, bool* dismiss) {
     Id id = autoId();
     Style s{};
-    s.pos = Position::Absolute;
-    s.x = 0.0f;
-    s.y = 0.0f;
-    s.w = Size::px(m_impl->viewW);
-    s.h = Size::px(m_impl->viewH);
-    s.layer = layer;
+    s.insetAll(0.0f, layer);
     s.bg = backdrop;
     s.justify = Justify::Start;
     s.align = Align::Center;

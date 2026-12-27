@@ -139,7 +139,10 @@ public:
             m_st.cmd->SetGraphicsRootDescriptorTable(1, d12SrvGpu(m_st, 0));
         };
 
-        auto lin = [](f32 c) { return std::pow(clampf(c, 0.0f, 1.0f), 2.2f); };
+        auto lin = [](f32 c) {
+            c = clampf(c, 0.0f, 1.0f);
+            return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
+        };
         f32 clr[4] = { lin(list.clearColor.r), lin(list.clearColor.g), lin(list.clearColor.b), 1.0f };
         m_st.cmd->ClearRenderTargetView(d12RtvCpu(m_st, bbIdx), clr, 0, nullptr);
         bindMain();
@@ -233,6 +236,10 @@ public:
     TextureId loadTexture(Str path) override {
         u32 w = 0, h = 0; std::vector<u8> rgba;
         return loadImageRgba(path, w, h, rgba) ? createTextureRgba(w, h, rgba.data()) : kNoTexture;
+    }
+    TextureId loadTextureFromMemory(Span<const u8> data) override {
+        u32 w = 0, h = 0; std::vector<u8> rgba;
+        return loadImageRgbaFromMemory(data, w, h, rgba) ? createTextureRgba(w, h, rgba.data()) : kNoTexture;
     }
     Vec2 textureSize(TextureId tex) const override {
         if (tex == kNoTexture || tex > m_st.textures.size()) return {};

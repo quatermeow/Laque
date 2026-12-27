@@ -11,6 +11,7 @@
 namespace laque {
 
 constexpr u32 kBlurLevels = 5;
+constexpr u32 kMaxLayerDepth = 4;
 
 struct FrameConstants {
     f32 viewW;
@@ -119,6 +120,13 @@ struct D3D11State {
     u32 atlasW = 0;
     u32 atlasH = 0;
 
+    ID3D11Texture2D* layerTex[kMaxLayerDepth] = {};
+    ID3D11RenderTargetView* layerRtv[kMaxLayerDepth] = {};
+    ID3D11ShaderResourceView* layerSrv[kMaxLayerDepth] = {};
+    f32 layerOpacity[kMaxLayerDepth] = {};
+    u32 layerDepth = 0;
+    bool externalMode = false;
+
     std::vector<TextureSlot> textures;
     std::vector<ShaderSlot> shaders;
     std::string lastShaderError;
@@ -136,6 +144,7 @@ struct D3D11State {
     ID3D11PixelShader* blurUpPS = nullptr;
     ID3D11PixelShader* bloomThreshPS = nullptr;
     ID3D11PixelShader* bloomCompPS = nullptr;
+    ID3D11PixelShader* layerCompPS = nullptr;
 
     ID3D11BlendState* blendPremul = nullptr;
     ID3D11BlendState* blendAdditive = nullptr;
@@ -148,6 +157,7 @@ struct D3D11State {
     ID3D11Buffer* bloomCB = nullptr;
     ID3D11Buffer* drawCB = nullptr;
     ID3D11Buffer* shaderCB = nullptr;
+    ID3D11Buffer* layerCB = nullptr;
     ID3D11Buffer* quadBuf = nullptr;
     ID3D11ShaderResourceView* quadSrv = nullptr;
     u32 quadCap = 0;
@@ -170,7 +180,7 @@ void releaseD3D11Pipelines(D3D11State& st);
 
 bool ensureD3D11BlurTargets(D3D11State& st);
 void releaseD3D11BlurTargets(D3D11State& st);
-void runD3D11BackdropBlur(D3D11State& st);
+void runD3D11BackdropBlur(D3D11State& st, f32 radius);
 
 bool ensureD3D11BloomTargets(D3D11State& st);
 void releaseD3D11BloomTargets(D3D11State& st);
@@ -178,9 +188,13 @@ void clearD3D11Emissive(D3D11State& st);
 void runD3D11Bloom(D3D11State& st, const BloomConfig& cfg);
 
 void bindD3D11MainTargets(D3D11State& st);
+void pushD3D11Layer(D3D11State& st, f32 opacity);
+void popD3D11Layer(D3D11State& st);
+void releaseD3D11Layers(D3D11State& st);
 
 TextureId createD3D11TextureRgba(D3D11State& st, u32 width, u32 height, const u8* rgba);
 TextureId loadD3D11Texture(D3D11State& st, Str path);
+TextureId loadD3D11TextureFromMemory(D3D11State& st, Span<const u8> data);
 Vec2 getD3D11TextureSize(const D3D11State& st, TextureId tex);
 void destroyD3D11Texture(D3D11State& st, TextureId tex);
 ID3D11ShaderResourceView* getD3D11TextureSrv(const D3D11State& st, TextureId tex);

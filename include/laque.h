@@ -14,5 +14,7 @@
 #include "fx.h"
 #include "kit.h"
 #include "dock.h"
+#include "object.h"
 #include "textedit.h"
+#include "embed.h"
 #include "app.h"

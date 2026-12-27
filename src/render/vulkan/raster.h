@@ -1,5 +1,6 @@
 #pragma once
 
+#include "render/core/plan.h"
 #include "render/vulkan/fxraster.h"
 
 namespace laque::vk {
@@ -15,8 +16,14 @@ inline f32 sdRoundBox2D(f32 px, f32 py, f32 hx, f32 hy, f32 rtl, f32 rtr, f32 rb
     return std::min(std::max(qx, qy), 0.0f) + std::sqrt(dx * dx + dy * dy) - r;
 }
 
-inline f32 srgbToLin(f32 c) { return std::pow(clampf(c, 0.0f, 1.0f), 2.2f); }
-inline f32 linToSrgb(f32 c) { return std::pow(clampf(c, 0.0f, 1.0f), 1.0f / 2.2f); }
+inline f32 srgbToLin(f32 c) {
+    c = clampf(c, 0.0f, 1.0f);
+    return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
+}
+inline f32 linToSrgb(f32 c) {
+    c = clampf(c, 0.0f, 1.0f);
+    return c <= 0.0031308f ? c * 12.92f : 1.055f * std::pow(c, 1.0f / 2.4f) - 0.055f;
+}
 
 inline void blendPixelBgra(u8* dst, f32 r, f32 g, f32 b, f32 a) {
     if (a <= 0.002f) return;
@@ -98,9 +105,10 @@ inline void rasterDrawList(u8* fb, u32 w, u32 h, const DrawList& list,
                 f32 fr = r0, fg = g0, fbv = b0, fa = a0;
                 if (q.kind == QuadBackdrop && blurValid) {
                     const u8* bp = blurBuf.data() + (static_cast<size_t>(y) * w + static_cast<size_t>(x)) * 4u;
-                    fr = lerpf(static_cast<f32>(bp[2]) / 255.0f, r0, a0);
-                    fg = lerpf(static_cast<f32>(bp[1]) / 255.0f, g0, a0);
-                    fbv = lerpf(static_cast<f32>(bp[0]) / 255.0f, b0, a0);
+                    fr = static_cast<f32>(bp[2]) / 255.0f;
+                    fg = static_cast<f32>(bp[1]) / 255.0f;
+                    fbv = static_cast<f32>(bp[0]) / 255.0f;
+                    rcore::gradeGlassCpu(fr, fg, fbv, q, static_cast<f32>(x), static_cast<f32>(y));
                     fa = 1.0f;
                 } else if (tex) {
                     f32 u = lerpf(q.u0, q.u1, clampf(lx / std::max(q.w, 1.0f), 0.0f, 1.0f));
@@ -140,10 +148,16 @@ inline void rasterDrawList(u8* fb, u32 w, u32 h, const DrawList& list,
             f32 v = clampf(((static_cast<f32>(y) + 0.5f) / sy - g.y) / std::max(g.h, 0.001f), 0.0f, 1.0f);
             u32 ay = std::min(list.atlasH - 1u, static_cast<u32>(lerpf(g.v0, g.v1, v) * static_cast<f32>(list.atlasH)));
             for (i32 x = x0; x < x1; ++x) {
-                f32 u = clampf(((static_cast<f32>(x) + 0.5f) / sx - g.x) / std::max(g.w, 0.001f), 0.0f, 1.0f);
+                f32 px = (static_cast<f32>(x) + 0.5f) / sx;
+                f32 py = (static_cast<f32>(y) + 0.5f) / sy;
+                f32 chx = g.clipW * 0.5f, chy = g.clipH * 0.5f;
+                f32 dc = sdRoundBox2D(px - (g.clipX + chx), py - (g.clipY + chy), chx, chy, g.clipRadTL, g.clipRadTR, g.clipRadBR, g.clipRadBL);
+                if (dc > 0.5f) continue;
+                f32 u = clampf((px - g.x) / std::max(g.w, 0.001f), 0.0f, 1.0f);
                 u32 ax = std::min(list.atlasW - 1u, static_cast<u32>(lerpf(g.u0, g.u1, u) * static_cast<f32>(list.atlasW)));
                 f32 cov = static_cast<f32>(list.atlasData[static_cast<size_t>(ay) * list.atlasW + ax]) / 255.0f;
-                if (cov > 0.01f) blendPixelBgra(fb + (static_cast<size_t>(y) * w + static_cast<size_t>(x)) * 4u, crg, cgg, cbg, cag * cov);
+                f32 cm = clampf(0.5f - dc, 0.0f, 1.0f);
+                if (cov * cm > 0.01f) blendPixelBgra(fb + (static_cast<size_t>(y) * w + static_cast<size_t>(x)) * 4u, crg, cgg, cbg, cag * cov * cm);
             }
         }
     };
@@ -173,12 +187,34 @@ inline void rasterDrawList(u8* fb, u32 w, u32 h, const DrawList& list,
         }
     };
 
+    rcore::LayerOpTable ops;
+    rcore::resolveLayerOpacities(list, ops);
     for (u32 i = 0; i < list.cmdCount; ++i) {
         const DrawCmd& cmd = list.cmds[i];
-        if (cmd.kind == CmdKind::Quads) { for (u32 k = 0; k < cmd.count; ++k) drawQuad(list.quads[cmd.offset + k]); }
-        else if (cmd.kind == CmdKind::Glyphs) { for (u32 k = 0; k < cmd.count; ++k) drawGlyph(list.glyphs[cmd.offset + k]); }
-        else if (cmd.kind == CmdKind::Tris) { for (u32 k = 0; k + 2 < cmd.count; k += 3) drawTri(list.tris[cmd.offset + k], list.tris[cmd.offset + k + 1], list.tris[cmd.offset + k + 2]); }
-        else if (cmd.kind == CmdKind::Blur) { boxBlurBgra(fb, blurBuf, w, h); blurValid = true; }
+        if (cmd.kind == CmdKind::Quads) {
+            for (u32 k = 0; k < cmd.count; ++k) {
+                u32 idx = cmd.offset + k;
+                QuadInst q = list.quads[idx];
+                q.opacity *= ops.quadOp[idx];
+                drawQuad(q);
+            }
+        } else if (cmd.kind == CmdKind::Glyphs) {
+            for (u32 k = 0; k < cmd.count; ++k) {
+                u32 idx = cmd.offset + k;
+                GlyphInst g = list.glyphs[idx];
+                g.color = rcore::scalePackedAlpha(g.color, ops.glyphOp[idx]);
+                drawGlyph(g);
+            }
+        } else if (cmd.kind == CmdKind::Tris) {
+            for (u32 k = 0; k + 2 < cmd.count; k += 3) {
+                u32 idx = cmd.offset + k;
+                TriVert a = list.tris[idx], b = list.tris[idx + 1], c = list.tris[idx + 2];
+                a.color = rcore::scalePackedAlpha(a.color, ops.triOp[idx]);
+                b.color = rcore::scalePackedAlpha(b.color, ops.triOp[idx + 1]);
+                c.color = rcore::scalePackedAlpha(c.color, ops.triOp[idx + 2]);
+                drawTri(a, b, c);
+            }
+        } else if (cmd.kind == CmdKind::Blur) { boxBlurBgra(fb, blurBuf, w, h); blurValid = true; }
         else if (cmd.kind == CmdKind::Shader && cmd.offset < list.shaderCallCount) {
             const ShaderCall& sc = list.shaderCalls[cmd.offset];
             if (sc.shader != kNoShader && sc.shader <= fxKinds.size()) {

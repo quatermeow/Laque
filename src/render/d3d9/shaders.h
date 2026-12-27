@@ -63,7 +63,8 @@ struct PSIn {
     float4 meta : TEXCOORD6;
 };
 float3 srgbToLin(float3 c) {
-    return pow(max(c, 0.0), 2.2);
+    c = max(c, 0.0);
+    return lerp(c / 12.92, pow(max((c + 0.055) / 1.055, 1e-6), 2.4), step(0.04045, c));
 }
 float sdRoundBox(float2 p, float2 b, float4 r) {
     r.xy = (p.x > 0.0) ? r.yz : r.xw;

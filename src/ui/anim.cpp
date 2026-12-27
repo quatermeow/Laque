@@ -116,6 +116,81 @@ f32 Context::focusAnim(Id id) {
     return s ? s->focusAnim : 0.0f;
 }
 
+MotionState Context::evalMotion(Id id, const Motion& hover, const Motion& active, const Motion& idle) {
+    ContextImpl& c = *m_impl;
+    MotionState out{};
+    f32 hv = anim(hashCombine(id, hashId("mhv")), hovered(id) ? 1.0f : 0.0f, hover.spec);
+    f32 ac = anim(hashCombine(id, hashId("mac")), pressed(id) ? 1.0f : 0.0f, active.spec);
+    f32 t = static_cast<f32>(c.totalTime);
+
+    auto applyPreset = [&](IconAnim preset, f32 spd, f32 w) {
+        if (w <= 0.001f || preset == IconAnim::None) return;
+        f32 ph = t * spd;
+        switch (preset) {
+        case IconAnim::Spin:
+            out.rotDeg += ph * 180.0f * w;
+            c.animating = true;
+            break;
+        case IconAnim::Pulse: {
+            f32 s = 1.0f + std::sin(ph * 6.0f) * 0.14f * w;
+            out.scaleX *= s; out.scaleY *= s;
+            c.animating = true;
+            break;
+        }
+        case IconAnim::Bounce:
+            out.offset.y -= std::fabs(std::sin(ph * 5.2f)) * 5.0f * w;
+            c.animating = true;
+            break;
+        case IconAnim::Shake:
+            out.offset.x += std::sin(ph * 26.0f) * 3.0f * w;
+            out.rotDeg += std::sin(ph * 26.0f) * 6.0f * w;
+            c.animating = true;
+            break;
+        case IconAnim::Tilt:
+            out.rotDeg += (hover.rotDeg != 0.0f ? hover.rotDeg : 12.0f) * w;
+            break;
+        case IconAnim::Pop: {
+            f32 s = lerpf(1.0f, hover.scaleX > 0.01f ? hover.scaleX : 1.15f, w);
+            out.scaleX *= s; out.scaleY *= s;
+            break;
+        }
+        case IconAnim::FlipX:
+            out.scaleX *= lerpf(1.0f, std::cos(ph * 3.6f), w);
+            c.animating = true;
+            break;
+        case IconAnim::FlipY:
+            out.scaleY *= lerpf(1.0f, std::cos(ph * 3.6f), w);
+            c.animating = true;
+            break;
+        case IconAnim::Breathe: {
+            f32 s = 1.0f + std::sin(ph * 2.4f) * 0.07f * w;
+            out.scaleX *= s; out.scaleY *= s;
+            out.glow += (0.5f + 0.5f * std::sin(ph * 2.4f)) * 0.45f * w;
+            c.animating = true;
+            break;
+        }
+        case IconAnim::None:
+            break;
+        }
+    };
+
+    out.offset = out.offset + idle.offset + hover.offset * hv + active.offset * ac;
+    out.scaleX = idle.scaleX * lerpf(1.0f, hover.scaleX, hv) * lerpf(1.0f, active.scaleX, ac);
+    out.scaleY = idle.scaleY * lerpf(1.0f, hover.scaleY, hv) * lerpf(1.0f, active.scaleY, ac);
+    if (hover.preset != IconAnim::Tilt) out.rotDeg += hover.rotDeg * hv;
+    out.rotDeg += idle.rotDeg + active.rotDeg * ac;
+    out.strokeMul = idle.strokeMul * lerpf(1.0f, hover.strokeMul, hv) * lerpf(1.0f, active.strokeMul, ac);
+    out.opacity = clampf(idle.opacity * lerpf(1.0f, hover.opacity, hv) * lerpf(1.0f, active.opacity, ac), 0.0f, 1.0f);
+    out.glow = idle.glow + hover.glow * hv + active.glow * ac;
+    if (hover.tint.visible() && hv > 0.001f) out.tint = hover.tint.mulAlpha(hv);
+    if (active.tint.visible() && ac > 0.001f) out.tint = active.tint.mulAlpha(ac);
+
+    applyPreset(idle.preset, idle.speed, 1.0f);
+    applyPreset(hover.preset, hover.speed, hv);
+    applyPreset(active.preset, active.speed, ac);
+    return out;
+}
+
 void ContextImpl::updateWidgetAnims() {
     f32 dtClamped = clampf(dt, 0.0f, 0.05f);
     f32 rate = 1.0f - std::exp(-dtClamped * 18.0f);

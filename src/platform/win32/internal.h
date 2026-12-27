@@ -13,6 +13,7 @@ struct Win32State {
     bool closed = false;
     bool frameless = false;
     bool overlay = false;
+    bool focused = true;
     i32 minW = 640;
     i32 minH = 420;
     f32 dpi = 1.0f;
@@ -24,6 +25,11 @@ struct Win32State {
     void* hitUser = nullptr;
     std::vector<Event> events;
     std::string clipBuf;
+    std::vector<std::string> dropStorage;
+    std::vector<Str> dropSpans;
+    std::string imeBuf;
+    u32 imeCursorPos = 0;
+    std::string dialogBuf;
     LARGE_INTEGER freq = {};
     LARGE_INTEGER start = {};
 };
@@ -32,9 +38,22 @@ Key translateWinKey(WPARAM vk);
 u8 queryWinMods();
 LRESULT handleWin32Message(Win32State& st, HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
 void setWin32Cursor(Cursor c);
+bool isWin32KeyDownGlobal(Key key);
+bool hasWin32ClipboardText();
 std::string getWin32Clipboard(HWND hwnd);
 void setWin32Clipboard(HWND hwnd, Str text);
+void setWin32ImeRect(HWND hwnd, f32 dpi, Rect r);
+void setWin32AlwaysOnTop(HWND hwnd, bool top);
+void setWin32ClickThrough(HWND hwnd, bool enabled);
+void setWin32WindowOpacity(HWND hwnd, f32 opacity);
+Vec2 getWin32ScreenSize();
+Rect getWin32WorkArea(HWND hwnd);
+std::string runWin32FileDialog(HWND hwnd, bool save, Str title, Str defaultName, Str filter);
+std::string runWin32FolderDialog(HWND hwnd, Str title);
+bool openWin32Url(HWND hwnd, Str url);
+bool revealWin32Path(Str path);
 
 Platform* createWin32Platform();
+Win32State* getExternalWin32State(Platform& p);
 
 }

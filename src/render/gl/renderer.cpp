@@ -1,8 +1,10 @@
+#include "render/core/plan.h"
 #include "render/gl/fxshaders.h"
 #include "render/gl/internal.h"
 #include "render/gl/shaders.h"
 #include "render/png.h"
 #include "render/registry.h"
+#include <embed.h>
 #include <algorithm>
 #include <cmath>
 #include <string>
@@ -32,7 +34,7 @@ struct GLGlyphVert {
     f32 x, y, u, v;
     f32 r, g, b, a;
     f32 cx, cy, cw, ch;
-    f32 cr;
+    f32 crTL, crTR, crBR, crBL;
 };
 
 struct GLTriVert {
@@ -53,22 +55,28 @@ class GLRenderer final : public Renderer {
 public:
     bool init(void* nativeWindow, u32 width, u32 height, bool) override {
         m_hwnd = static_cast<HWND>(nativeWindow);
-        m_hdc = GetDC(m_hwnd);
-        if (!m_hdc) return false;
         m_fx.gl = &m_gl;
         m_fx.w = width > 1 ? width : 1;
         m_fx.h = height > 1 ? height : 1;
 
-        PIXELFORMATDESCRIPTOR pfd{};
-        pfd.nSize = sizeof(pfd); pfd.nVersion = 1;
-        pfd.dwFlags = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER;
-        pfd.iPixelType = PFD_TYPE_RGBA; pfd.cColorBits = 32; pfd.cAlphaBits = 8;
-        pfd.iLayerType = PFD_MAIN_PLANE;
-        int pf = ChoosePixelFormat(m_hdc, &pfd);
-        if (!pf || !SetPixelFormat(m_hdc, pf, &pfd)) return false;
+        if (m_external) {
+            m_rc = wglGetCurrentContext();
+            m_hdc = wglGetCurrentDC();
+            if (!m_rc || !m_gl.load()) return false;
+        } else {
+            m_hdc = GetDC(m_hwnd);
+            if (!m_hdc) return false;
+            PIXELFORMATDESCRIPTOR pfd{};
+            pfd.nSize = sizeof(pfd); pfd.nVersion = 1;
+            pfd.dwFlags = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER;
+            pfd.iPixelType = PFD_TYPE_RGBA; pfd.cColorBits = 32; pfd.cAlphaBits = 8;
+            pfd.iLayerType = PFD_MAIN_PLANE;
+            int pf = ChoosePixelFormat(m_hdc, &pfd);
+            if (!pf || !SetPixelFormat(m_hdc, pf, &pfd)) return false;
 
-        m_rc = wglCreateContext(m_hdc);
-        if (!m_rc || !wglMakeCurrent(m_hdc, m_rc) || !m_gl.load()) return false;
+            m_rc = wglCreateContext(m_hdc);
+            if (!m_rc || !wglMakeCurrent(m_hdc, m_rc) || !m_gl.load()) return false;
+        }
 
         m_quadProg = glapi::compileGLProgram(m_gl, glapi::kQuadVS, glapi::kQuadFS);
         m_glyphProg = glapi::compileGLProgram(m_gl, glapi::kGlyphVS, glapi::kGlyphFS);
@@ -103,7 +111,7 @@ public:
         };
         ga(0, 2, offsetof(GLGlyphVert, x)); ga(1, 2, offsetof(GLGlyphVert, u));
         ga(2, 4, offsetof(GLGlyphVert, r)); ga(3, 4, offsetof(GLGlyphVert, cx));
-        ga(4, 1, offsetof(GLGlyphVert, cr));
+        ga(4, 4, offsetof(GLGlyphVert, crTL));
 
         m_gl.genVertexArrays(1, &m_tVao);
         m_gl.genBuffers(1, &m_tVbo);
@@ -136,8 +144,12 @@ public:
         if (m_quadProg) { m_gl.deleteProgram(m_quadProg); m_quadProg = 0; }
         if (m_glyphProg) { m_gl.deleteProgram(m_glyphProg); m_glyphProg = 0; }
         if (m_triProg) { m_gl.deleteProgram(m_triProg); m_triProg = 0; }
-        if (m_rc) { wglMakeCurrent(nullptr, nullptr); wglDeleteContext(m_rc); m_rc = nullptr; }
-        if (m_hdc && m_hwnd) { ReleaseDC(m_hwnd, m_hdc); m_hdc = nullptr; }
+        if (!m_external) {
+            if (m_rc) { wglMakeCurrent(nullptr, nullptr); wglDeleteContext(m_rc); m_rc = nullptr; }
+            if (m_hdc && m_hwnd) { ReleaseDC(m_hwnd, m_hdc); m_hdc = nullptr; }
+        } else {
+            m_rc = nullptr; m_hdc = nullptr;
+        }
     }
 
     void resize(u32 width, u32 height) override {
@@ -151,9 +163,14 @@ public:
         m_fx.blurValid = false;
         uploadAtlas(list);
         glViewport(0, 0, static_cast<GLsizei>(m_fx.w), static_cast<GLsizei>(m_fx.h));
-        auto lin = [](f32 c) { return std::pow(clampf(c, 0.0f, 1.0f), 2.2f); };
-        glClearColor(lin(list.clearColor.r), lin(list.clearColor.g), lin(list.clearColor.b), 1.0f);
-        glClear(GL_COLOR_BUFFER_BIT);
+        auto lin = [](f32 c) {
+            c = clampf(c, 0.0f, 1.0f);
+            return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
+        };
+        if (!m_external) {
+            glClearColor(lin(list.clearColor.r), lin(list.clearColor.g), lin(list.clearColor.b), 1.0f);
+            glClear(GL_COLOR_BUFFER_BIT);
+        }
         uploadGeometry(list);
 
         for (u32 i = 0; i < list.cmdCount; ++i) {
@@ -200,7 +217,7 @@ public:
     }
 
     void present(bool vsync) override {
-        if (!m_hdc) return;
+        if (m_external || !m_hdc) return;
         if (m_gl.swapInterval) m_gl.swapInterval(vsync ? 1 : 0);
         SwapBuffers(m_hdc);
     }
@@ -230,6 +247,10 @@ public:
         u32 w = 0, h = 0; std::vector<u8> rgba;
         return loadImageRgba(path, w, h, rgba) ? createTextureRgba(w, h, rgba.data()) : kNoTexture;
     }
+    TextureId loadTextureFromMemory(Span<const u8> data) override {
+        u32 w = 0, h = 0; std::vector<u8> rgba;
+        return loadImageRgbaFromMemory(data, w, h, rgba) ? createTextureRgba(w, h, rgba.data()) : kNoTexture;
+    }
     Vec2 textureSize(TextureId tex) const override {
         if (tex == kNoTexture || tex > m_fx.textures.size()) return {};
         return { static_cast<f32>(m_fx.textures[tex - 1].w), static_cast<f32>(m_fx.textures[tex - 1].h) };
@@ -258,17 +279,21 @@ public:
 private:
     void uploadGeometry(const DrawList& list) {
         m_qVerts.clear(); m_qVerts.reserve(static_cast<size_t>(list.quadCount) * 6u);
+        m_gVerts.clear(); m_gVerts.reserve(static_cast<size_t>(list.glyphCount) * 6u);
+        m_tVerts.clear(); m_tVerts.reserve(list.triCount);
+        rcore::LayerOpTable ops;
+        rcore::resolveLayerOpacities(list, ops);
         for (u32 i = 0; i < list.quadCount; ++i) {
             const QuadInst& q = list.quads[i];
-            f32 pad = q.kind == QuadShadow ? (q.shdBlur * 1.4f + std::fabs(q.shdSpread) + 4.0f) : 2.0f;
+            f32 pad = rcore::quadBoundsPad(q);
             f32 ox = q.kind == QuadShadow ? q.shdOx : 0.0f, oy = q.kind == QuadShadow ? q.shdOy : 0.0f;
             f32 hx = q.w * 0.5f + pad, hy = q.h * 0.5f + pad;
             f32 cx = q.x + q.w * 0.5f + ox, cy = q.y + q.h * 0.5f + oy;
             f32 ca = std::cos(q.rotRad), sa = std::sin(q.rotRad);
             f32 r0, g0, b0, a0, r1, g1, b1, a1, br, bg, bb, ba;
-            unpackRgba(q.kind == QuadShadow || q.kind == QuadInsetShadow ? q.shadowColor : q.bg0, r0, g0, b0, a0);
-            unpackRgba(q.bg1, r1, g1, b1, a1);
-            unpackRgba(q.borderColor, br, bg, bb, ba);
+            rcore::unpackRgba(q.kind == QuadShadow || q.kind == QuadInsetShadow ? q.shadowColor : q.bg0, r0, g0, b0, a0);
+            rcore::unpackRgba(q.bg1, r1, g1, b1, a1);
+            rcore::unpackRgba(q.borderColor, br, bg, bb, ba);
             f32 gAng = q.gradMode > 0.5f ? (std::atan2(q.gradY, q.gradX) + 1.0f) : 0.0f;
             f32 crn[6][2] = { {-1,-1},{1,-1},{1,1},{-1,-1},{1,1},{-1,1} };
             for (int k = 0; k < 6; ++k) {
@@ -276,7 +301,7 @@ private:
                 m_qVerts.push_back({ cx + lx * ca - ly * sa, cy + lx * sa + ly * ca, r0, g0, b0, a0,
                     q.x, q.y, q.w, q.h, q.radTL, q.radTR, q.radBR, q.radBL, q.bdrT, q.bdrR, q.bdrB, q.bdrL,
                     r1, g1, b1, a1, q.clipX, q.clipY, q.clipW, q.clipH, q.clipRadTL, q.clipRadTR, q.clipRadBR, q.clipRadBL,
-                    q.u0, q.v0, q.u1, q.v1, static_cast<f32>(q.kind), q.opacity, q.gradMode, static_cast<f32>(q.texId),
+                    q.u0, q.v0, q.u1, q.v1, static_cast<f32>(q.kind), q.opacity * ops.quadOp[i], q.gradMode, static_cast<f32>(q.texId),
                     q.shdOx, q.shdOy, q.shdBlur, q.shdSpread, q.rotRad, q.scaleX, q.scaleY, gAng, br, bg, bb, ba });
             }
         }
@@ -284,24 +309,24 @@ private:
             m_gl.bindBuffer(glapi::kArrayBuffer, m_qVbo);
             m_gl.bufferData(glapi::kArrayBuffer, static_cast<glapi::GLsizeiptr>(m_qVerts.size() * sizeof(GLQuadVert)), m_qVerts.data(), glapi::kDynamicDraw);
         }
-        m_gVerts.clear(); m_gVerts.reserve(static_cast<size_t>(list.glyphCount) * 6u);
         for (u32 i = 0; i < list.glyphCount; ++i) {
             const GlyphInst& g = list.glyphs[i];
-            f32 r, gg, b, a; unpackRgba(g.color, r, gg, b, a);
+            f32 r, gg, b, a; rcore::unpackRgba(g.color, r, gg, b, a);
+            a *= ops.glyphOp[i];
             f32 uvs[6][2] = { {0,0},{1,0},{1,1},{0,0},{1,1},{0,1} };
             for (int k = 0; k < 6; ++k) {
                 m_gVerts.push_back({ g.x + uvs[k][0] * g.w, g.y + uvs[k][1] * g.h, lerpf(g.u0, g.u1, uvs[k][0]), lerpf(g.v0, g.v1, uvs[k][1]),
-                    r, gg, b, a, g.clipX, g.clipY, g.clipW, g.clipH, g.clipRad });
+                    r, gg, b, a, g.clipX, g.clipY, g.clipW, g.clipH, g.clipRadTL, g.clipRadTR, g.clipRadBR, g.clipRadBL });
             }
         }
         if (!m_gVerts.empty()) {
             m_gl.bindBuffer(glapi::kArrayBuffer, m_gVbo);
             m_gl.bufferData(glapi::kArrayBuffer, static_cast<glapi::GLsizeiptr>(m_gVerts.size() * sizeof(GLGlyphVert)), m_gVerts.data(), glapi::kDynamicDraw);
         }
-        m_tVerts.clear(); m_tVerts.reserve(list.triCount);
         for (u32 i = 0; i < list.triCount; ++i) {
             const TriVert& tv = list.tris[i];
-            f32 r, g, b, a; unpackRgba(tv.color, r, g, b, a);
+            f32 r, g, b, a; rcore::unpackRgba(tv.color, r, g, b, a);
+            a *= ops.triOp[i];
             m_tVerts.push_back({ tv.x, tv.y, r, g, b, a, tv.clipX, tv.clipY, tv.clipW, tv.clipH, tv.clipRadTL, tv.clipRadTR, tv.clipRadBR, tv.clipRadBL });
         }
         if (!m_tVerts.empty()) {
@@ -332,6 +357,7 @@ private:
     HWND m_hwnd = nullptr;
     HDC m_hdc = nullptr;
     HGLRC m_rc = nullptr;
+    bool m_external = false;
     glapi::GLProcs m_gl{};
     glapi::GLFxState m_fx{};
     GLuint m_quadProg = 0, m_glyphProg = 0, m_triProg = 0;
@@ -341,10 +367,17 @@ private:
     std::vector<GLQuadVert> m_qVerts;
     std::vector<GLGlyphVert> m_gVerts;
     std::vector<GLTriVert> m_tVerts;
+public:
+    void setExternalMode() { m_external = true; }
 };
 
 }
 
 Renderer* createGLRenderer() { return new GLRenderer(); }
+Renderer* createGLExternalRenderer(void*) {
+    auto* r = new GLRenderer();
+    r->setExternalMode();
+    return r;
+}
 
 }

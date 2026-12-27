@@ -9,21 +9,34 @@ struct IconPen {
     ContextImpl& ctx;
     Rect r;
     Rect clip;
+    Vec4 clipRad;
     u8 layer;
     Color col;
     u32 packed;
     u32 packedZero;
     f32 scale;
+    f32 rotCos = 1.0f;
+    f32 rotSin = 0.0f;
+    f32 sx = 1.0f;
+    f32 sy = 1.0f;
+    f32 strokeMul = 1.0f;
+    f32 emissive = 0.0f;
 
-    Vec2 map(f32 x, f32 y) const { return { r.x + x * scale, r.y + y * scale }; }
-    TriVert vert(Vec2 p, u32 c) const { return { p.x, p.y, c, clip.x, clip.y, clip.w, clip.h }; }
+    Vec2 map(f32 x, f32 y) const {
+        f32 lx = (x - 12.0f) * scale * sx;
+        f32 ly = (y - 12.0f) * scale * sy;
+        return { r.cx() + lx * rotCos - ly * rotSin, r.cy() + lx * rotSin + ly * rotCos };
+    }
+    TriVert vert(Vec2 p, u32 c) const {
+        return { p.x, p.y, c, clip.x, clip.y, clip.w, clip.h, clipRad.x, clipRad.y, clipRad.z, clipRad.w, emissive };
+    }
     void tri(Vec2 a, Vec2 b, Vec2 c, u32 ca, u32 cb, u32 cc) const {
         emitTriRaw(ctx, vert(a, ca), vert(b, cb), vert(c, cc), layer);
     }
 
     void disc(f32 x, f32 y, f32 rad) const {
         Vec2 center = map(x, y);
-        f32 rr = rad * scale;
+        f32 rr = rad * scale * (std::fabs(sx) + std::fabs(sy)) * 0.5f;
         f32 aa = 0.75f;
         const int segs = 12;
         for (int i = 0; i < segs; ++i) {
@@ -46,9 +59,10 @@ struct IconPen {
         Vec2 b = map(x1, y1);
         Vec2 d = b - a;
         f32 len = std::sqrt(d.x * d.x + d.y * d.y);
-        if (len < 0.001f) { disc(x0, y0, w * 0.5f); return; }
+        f32 sw = w * strokeMul;
+        if (len < 0.001f) { disc(x0, y0, sw * 0.5f); return; }
         Vec2 n = { -d.y / len, d.x / len };
-        f32 hw = (w * scale) * 0.5f;
+        f32 hw = (sw * scale * (std::fabs(sx) + std::fabs(sy)) * 0.5f) * 0.5f;
         f32 aa = 0.75f;
         Vec2 a0 = a + n * hw; Vec2 a1 = a - n * hw;
         Vec2 b0 = b + n * hw; Vec2 b1 = b - n * hw;
@@ -60,8 +74,8 @@ struct IconPen {
         tri(a0, bo0, b0, packed, packedZero, packed);
         tri(a1, b1, bo1, packed, packed, packedZero);
         tri(a1, bo1, ao1, packed, packedZero, packedZero);
-        disc(x0, y0, w * 0.5f);
-        disc(x1, y1, w * 0.5f);
+        disc(x0, y0, sw * 0.5f);
+        disc(x1, y1, sw * 0.5f);
     }
 
     void ring(f32 cx, f32 cy, f32 rad, f32 w = 1.6f, int segs = 18) const {

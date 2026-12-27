@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/arena.h"
 #include <backend.h>
 #include <context.h>
 #include <icons.h>
@@ -33,6 +34,7 @@ struct LayoutNode {
 
     f32 fitW = 0.0f;
     f32 fitH = 0.0f;
+    f32 baseline = 0.0f;
     f32 rectX = 0.0f;
     f32 rectY = 0.0f;
     f32 rectW = 0.0f;
@@ -41,6 +43,7 @@ struct LayoutNode {
     f32 contentH = 0.0f;
     f32 scrollX = 0.0f;
     f32 scrollY = 0.0f;
+    u16 wrapLine = 0;
     u8 layer = 0;
 };
 
@@ -61,9 +64,9 @@ struct NodeTree {
     const LayoutNode& get(u32 idx) const { return nodes[idx]; }
 };
 
-void measureWidths(NodeTree& tree, TextEngine& text, u32 idx);
-void measureHeights(NodeTree& tree, TextEngine& text, u32 idx);
-void arrangeWidths(NodeTree& tree, u32 idx, f32 x, f32 availW);
-void arrangeHeights(NodeTree& tree, u32 idx, f32 y, f32 availH);
+void measureWidths(NodeTree& tree, TextEngine& text, Arena& arena, u32 idx);
+void measureHeights(NodeTree& tree, TextEngine& text, Arena& arena, u32 idx);
+void arrangeWidths(NodeTree& tree, Arena& arena, u32 idx, f32 x, f32 availW);
+void arrangeHeights(NodeTree& tree, Arena& arena, u32 idx, f32 y, f32 availH);
 
 }

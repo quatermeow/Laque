@@ -1,4 +1,7 @@
 #include "platform/win32/internal.h"
+#include "core/str.h"
+#include <imm.h>
+#include <shellapi.h>
 #include <windowsx.h>
 #include <algorithm>
 
@@ -27,6 +30,14 @@ Key translateWinKey(WPARAM vk) {
     case VK_CONTROL:
     case VK_LCONTROL:
     case VK_RCONTROL: return Key::Ctrl;
+    case VK_SHIFT:
+    case VK_LSHIFT:
+    case VK_RSHIFT: return Key::Shift;
+    case VK_MENU:
+    case VK_LMENU:
+    case VK_RMENU: return Key::Alt;
+    case VK_LWIN:
+    case VK_RWIN: return Key::Super;
     case VK_OEM_5: return Key::Backslash;
     case VK_OEM_2: return Key::Slash;
     case VK_OEM_COMMA: return Key::Comma;
@@ -225,13 +236,75 @@ LRESULT handleWin32Message(Win32State& st, HWND hwnd, UINT msg, WPARAM wp, LPARA
         }
         return 0;
     }
+    case WM_DROPFILES: {
+        HDROP drop = reinterpret_cast<HDROP>(wp);
+        POINT pt{};
+        DragQueryPoint(drop, &pt);
+        UINT count = DragQueryFileW(drop, 0xFFFFFFFFu, nullptr, 0);
+        st.dropStorage.clear();
+        st.dropSpans.clear();
+        st.dropStorage.reserve(count);
+        for (UINT i = 0; i < count; ++i) {
+            UINT len = DragQueryFileW(drop, i, nullptr, 0);
+            if (len == 0) continue;
+            std::wstring buf(len + 1, L'\0');
+            DragQueryFileW(drop, i, buf.data(), len + 1);
+            st.dropStorage.push_back(wideToUtf8(buf.c_str(), len));
+        }
+        DragFinish(drop);
+        for (const auto& s : st.dropStorage) st.dropSpans.push_back(s);
+        Event ev{};
+        ev.kind = EventKind::FileDrop;
+        ev.x = toLogical(pt.x);
+        ev.y = toLogical(pt.y);
+        st.events.push_back(ev);
+        return 0;
+    }
+    case WM_IME_STARTCOMPOSITION:
+        st.imeBuf.clear();
+        st.imeCursorPos = 0;
+        break;
+    case WM_IME_COMPOSITION: {
+        HIMC himc = ImmGetContext(hwnd);
+        if (himc) {
+            if (lp & GCS_COMPSTR) {
+                LONG bytes = ImmGetCompositionStringW(himc, GCS_COMPSTR, nullptr, 0);
+                if (bytes > 0) {
+                    std::wstring buf(static_cast<size_t>(bytes) / sizeof(wchar_t), L'\0');
+                    ImmGetCompositionStringW(himc, GCS_COMPSTR, buf.data(), static_cast<DWORD>(bytes));
+                    st.imeBuf = wideToUtf8(buf.data(), buf.size());
+                } else {
+                    st.imeBuf.clear();
+                }
+                if (lp & GCS_CURSORPOS) {
+                    LONG cpos = ImmGetCompositionStringW(himc, GCS_CURSORPOS, nullptr, 0);
+                    st.imeCursorPos = cpos > 0 ? static_cast<u32>(cpos) : 0u;
+                }
+                Event ev{};
+                ev.kind = EventKind::ImeComposition;
+                st.events.push_back(ev);
+            }
+            ImmReleaseContext(hwnd, himc);
+        }
+        break;
+    }
+    case WM_IME_ENDCOMPOSITION: {
+        st.imeBuf.clear();
+        st.imeCursorPos = 0;
+        Event ev{};
+        ev.kind = EventKind::ImeComposition;
+        st.events.push_back(ev);
+        break;
+    }
     case WM_KILLFOCUS: {
+        st.focused = false;
         Event ev{};
         ev.kind = EventKind::FocusLost;
         st.events.push_back(ev);
         return 0;
     }
     case WM_SETFOCUS: {
+        st.focused = true;
         Event ev{};
         ev.kind = EventKind::FocusGained;
         st.events.push_back(ev);

@@ -81,7 +81,10 @@ float lqFbm(vec2 p) {
 vec3 lqPalette(float t, vec3 a, vec3 b, vec3 c, vec3 d) {
     return a + b * cos(6.2831853 * (c * t + d));
 }
-vec3 lqSrgbToLin(vec3 c) { return pow(max(c, 0.0), vec3(2.2)); }
+vec3 lqSrgbToLin(vec3 c) {
+    c = max(c, 0.0);
+    return mix(c / 12.92, pow(max((c + 0.055) / 1.055, vec3(1e-6)), vec3(2.4)), step(vec3(0.04045), c));
+}
 float lqSdRoundBox(vec2 p, vec2 b, vec4 r) {
     r.xy = (p.x > 0.0) ? r.yz : r.xw;
     r.x = (p.y > 0.0) ? r.y : r.x;

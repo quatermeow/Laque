@@ -17,6 +17,13 @@ enum class Backend : u8 {
     Null,
 };
 
+enum class PlatformKind : u8 {
+    Windows,
+    Linux,
+    MacOS,
+    Headless,
+};
+
 inline Str backendName(Backend b) {
     switch (b) {
     case Backend::Auto: return "Auto";
@@ -30,6 +37,42 @@ inline Str backendName(Backend b) {
     return "Unknown";
 }
 
+inline Str platformName(PlatformKind p) {
+    switch (p) {
+    case PlatformKind::Windows: return "Windows";
+    case PlatformKind::Linux: return "Linux";
+    case PlatformKind::MacOS: return "macOS";
+    case PlatformKind::Headless: return "Headless";
+    }
+    return "Unknown";
+}
+
+inline constexpr PlatformKind currentPlatform() {
+#if defined(_WIN32)
+    return PlatformKind::Windows;
+#elif defined(__APPLE__)
+    return PlatformKind::MacOS;
+#elif defined(__linux__)
+    return PlatformKind::Linux;
+#else
+    return PlatformKind::Headless;
+#endif
+}
+
+inline constexpr bool isBackendSupported(Backend b) {
+    if (b == Backend::Auto || b == Backend::Null) return true;
+#if defined(_WIN32)
+    return b == Backend::D3D11 || b == Backend::D3D12 || b == Backend::D3D9 ||
+           b == Backend::OpenGL || b == Backend::Vulkan;
+#elif defined(__linux__)
+    return b == Backend::OpenGL || b == Backend::Vulkan;
+#elif defined(__APPLE__)
+    return b == Backend::OpenGL;
+#else
+    return false;
+#endif
+}
+
 struct WindowDesc {
     Str title = "Laque";
     i32 width = 1280;
@@ -40,6 +83,9 @@ struct WindowDesc {
     bool darkTitlebar = true;
     bool resizable = true;
     bool overlay = false;
+    bool alwaysOnTop = false;
+    bool clickThrough = false;
+    bool startMaximized = false;
 };
 
 using HitTestFn = HitZone (*)(void* user, f32 x, f32 y);
@@ -63,11 +109,35 @@ public:
     virtual void setTitle(Str title) = 0;
     virtual Str clipboard() = 0;
     virtual void setClipboard(Str text) = 0;
+    virtual bool hasClipboardText() { return !clipboard().empty(); }
     virtual void setHitTest(HitTestFn fn, void* user) = 0;
     virtual void setOverlayVisible(bool visible) = 0;
+    virtual void setAlwaysOnTop(bool top) { (void)top; }
+    virtual void setClickThrough(bool enabled) { (void)enabled; }
+    virtual void setWindowOpacity(f32 opacity) { (void)opacity; }
+    virtual void setWindowPos(i32 x, i32 y) { (void)x; (void)y; }
+    virtual Vec2 windowPos() const { return {}; }
+    virtual Vec2 screenSize() const { return clientSize(); }
+    virtual Rect workArea() const { Vec2 s = screenSize(); return { 0.0f, 0.0f, s.x, s.y }; }
+    virtual void focusWindow() {}
+    virtual bool isFocused() const { return true; }
+    virtual bool isMinimized() const { return false; }
+    virtual void setMinSize(i32 w, i32 h) { (void)w; (void)h; }
     virtual bool isKeyDownGlobal(Key key) const = 0;
     virtual void* nativeHandle() const = 0;
     virtual f64 timeSeconds() const = 0;
+    virtual Span<const Str> droppedFiles() const { return {}; }
+    virtual void clearDroppedFiles() {}
+    virtual Str imeText() const { return {}; }
+    virtual u32 imeCursor() const { return 0; }
+    virtual void setImeRect(Rect r) { (void)r; }
+    virtual Str openFileDialog(Str title, Str filter = {}) { (void)title; (void)filter; return {}; }
+    virtual Str saveFileDialog(Str title, Str defaultName = {}, Str filter = {}) {
+        (void)title; (void)defaultName; (void)filter; return {};
+    }
+    virtual Str pickFolderDialog(Str title = {}) { (void)title; return {}; }
+    virtual bool openUrl(Str url) { (void)url; return false; }
+    virtual bool revealPath(Str path) { (void)path; return false; }
 };
 
 struct GlyphInfo {
@@ -91,6 +161,7 @@ struct TextMetrics {
     f32 ascent = 0.0f;
     f32 descent = 0.0f;
     f32 lineH = 0.0f;
+    f32 capHeight = 0.0f;
 };
 
 class TextEngine {
@@ -99,12 +170,19 @@ public:
     virtual bool init(f32 dpiScale) = 0;
     virtual void shutdown() = 0;
     virtual void setDpi(f32 dpiScale) = 0;
-    virtual TextMetrics measure(Str text, const TextStyle& style, f32 maxWidth) = 0;
+    virtual TextMetrics measure(Str text, const TextStyle& style, f32 maxWidth = 0.0f) = 0;
     virtual f32 lineHeight(const TextStyle& style) = 0;
     virtual f32 ascent(const TextStyle& style) = 0;
     virtual GlyphInfo glyph(u32 codepoint, TextFamily family, f32 size, Weight weight) = 0;
+    virtual GlyphInfo glyphStyled(u32 codepoint, TextFamily family, f32 size, Weight weight, bool italic) {
+        (void)italic;
+        return glyph(codepoint, family, size, weight);
+    }
     virtual f32 glyphAdvance(u32 codepoint, TextFamily family, f32 size, Weight weight) = 0;
     virtual bool loadFont(Str path, TextFamily slot) { (void)path; (void)slot; return false; }
+    virtual bool loadFontFromMemory(Span<const u8> data, TextFamily slot) {
+        (void)data; (void)slot; return false;
+    }
     virtual const u8* atlasData() const = 0;
     virtual u32 atlasWidth() const = 0;
     virtual u32 atlasHeight() const = 0;
@@ -127,6 +205,10 @@ public:
         (void)width; (void)height; (void)rgba; return kNoTexture;
     }
     virtual TextureId loadTexture(Str path) { (void)path; return kNoTexture; }
+    virtual TextureId loadTextureFromMemory(Span<const u8> data) { (void)data; return kNoTexture; }
+    virtual bool setExternalTarget(void* targetView, u32 width, u32 height) {
+        (void)targetView; (void)width; (void)height; return false;
+    }
     virtual Vec2 textureSize(TextureId tex) const { (void)tex; return {}; }
     virtual void destroyTexture(TextureId tex) { (void)tex; }
     virtual ShaderId createShader(Str hlslPixelSrc, Str entry = "psMain") {

@@ -15,7 +15,11 @@ struct AppConfig {
     bool frameless = true;
     bool vsync = true;
     bool darkTitlebar = true;
+    bool resizable = true;
     bool overlay = false;
+    bool alwaysOnTop = false;
+    bool clickThrough = false;
+    bool startMaximized = false;
     Backend backend = Backend::Auto;
 };
 

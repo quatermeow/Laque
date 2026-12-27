@@ -1,6 +1,7 @@
 #include "render/d3d11/internal.h"
 #include "render/d3d11/postshaders.h"
 #include "render/d3d11/shaders.h"
+#include "render/d3d11/textshaders.h"
 #include <d3dcompiler.h>
 #include <cstring>
 
@@ -37,12 +38,13 @@ bool initD3D11Pipelines(D3D11State& st) {
     ID3DBlob* svs = compileHlsl(kShaderBoxVSSrc, "vsShaderBox", "vs_5_0");
     ID3DBlob* blT = compileHlsl(kBloomShaderSrc, "psThreshold", "ps_5_0");
     ID3DBlob* blC = compileHlsl(kBloomShaderSrc, "psComposite", "ps_5_0");
+    ID3DBlob* lcP = compileHlsl(kLayerCompShaderSrc, "psLayerComp", "ps_5_0");
 
-    if (!qvs || !qps || !gvs || !gps || !tvs || !tps || !fvs || !bpsD || !bpsU || !svs || !blT || !blC) {
+    if (!qvs || !qps || !gvs || !gps || !tvs || !tps || !fvs || !bpsD || !bpsU || !svs || !blT || !blC || !lcP) {
         auto relB = [](ID3DBlob* b) { if (b) b->Release(); };
         relB(qvs); relB(qps); relB(gvs); relB(gps);
         relB(tvs); relB(tps); relB(fvs); relB(bpsD); relB(bpsU);
-        relB(svs); relB(blT); relB(blC);
+        relB(svs); relB(blT); relB(blC); relB(lcP);
         return false;
     }
 
@@ -58,6 +60,7 @@ bool initD3D11Pipelines(D3D11State& st) {
     st.device->CreateVertexShader(svs->GetBufferPointer(), svs->GetBufferSize(), nullptr, &st.shaderBoxVS);
     st.device->CreatePixelShader(blT->GetBufferPointer(), blT->GetBufferSize(), nullptr, &st.bloomThreshPS);
     st.device->CreatePixelShader(blC->GetBufferPointer(), blC->GetBufferSize(), nullptr, &st.bloomCompPS);
+    st.device->CreatePixelShader(lcP->GetBufferPointer(), lcP->GetBufferSize(), nullptr, &st.layerCompPS);
 
     D3D11_INPUT_ELEMENT_DESC layout[] = {
         { "POSITION", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0 },
@@ -72,7 +75,7 @@ bool initD3D11Pipelines(D3D11State& st) {
     gvs->Release(); gps->Release();
     tvs->Release(); tps->Release();
     fvs->Release(); bpsD->Release(); bpsU->Release();
-    svs->Release(); blT->Release(); blC->Release();
+    svs->Release(); blT->Release(); blC->Release(); lcP->Release();
 
     D3D11_BLEND_DESC bd{};
     bd.RenderTarget[0].BlendEnable = TRUE;
@@ -133,7 +136,10 @@ bool initD3D11Pipelines(D3D11State& st) {
     cbd.ByteWidth = (sizeof(ShaderCallConstants) + 15u) & ~15u;
     st.device->CreateBuffer(&cbd, nullptr, &st.shaderCB);
 
-    return st.quadVS && st.quadPS && st.glyphVS && st.glyphPS && st.triVS && st.triPS && st.triLayout && st.shaderBoxVS;
+    cbd.ByteWidth = 16;
+    st.device->CreateBuffer(&cbd, nullptr, &st.layerCB);
+
+    return st.quadVS && st.quadPS && st.glyphVS && st.glyphPS && st.triVS && st.triPS && st.triLayout && st.shaderBoxVS && st.layerCompPS;
 }
 
 void releaseD3D11Pipelines(D3D11State& st) {
@@ -141,7 +147,7 @@ void releaseD3D11Pipelines(D3D11State& st) {
     rel(st.quadBuf); rel(st.quadSrv); st.quadCap = 0;
     rel(st.glyphBuf); rel(st.glyphSrv); st.glyphCap = 0;
     rel(st.triBuf); st.triCap = 0;
-    rel(st.frameCB); rel(st.blurCB); rel(st.bloomCB); rel(st.drawCB); rel(st.shaderCB);
+    rel(st.frameCB); rel(st.blurCB); rel(st.bloomCB); rel(st.drawCB); rel(st.shaderCB); rel(st.layerCB);
     rel(st.linearClamp); rel(st.depthOff); rel(st.raster); rel(st.blendPremul); rel(st.blendAdditive);
     rel(st.triLayout);
     rel(st.quadVS); rel(st.quadPS);
@@ -149,7 +155,7 @@ void releaseD3D11Pipelines(D3D11State& st) {
     rel(st.triVS); rel(st.triPS);
     rel(st.fullVS); rel(st.shaderBoxVS);
     rel(st.blurDownPS); rel(st.blurUpPS);
-    rel(st.bloomThreshPS); rel(st.bloomCompPS);
+    rel(st.bloomThreshPS); rel(st.bloomCompPS); rel(st.layerCompPS);
 }
 
 }

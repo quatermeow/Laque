@@ -7,12 +7,13 @@ namespace laque {
 
 namespace {
 
-u64 glyphCacheKey(u32 cp, TextFamily family, f32 size, Weight weight, f32 dpi) {
+u64 glyphCacheKey(u32 cp, TextFamily family, f32 size, Weight weight, f32 dpi, bool italic) {
     u32 pxSize = static_cast<u32>(std::floor(size * dpi * 2.0f + 0.5f));
     u64 key = static_cast<u64>(cp);
     key |= static_cast<u64>(pxSize & 0xFFFFu) << 21;
     key |= static_cast<u64>(static_cast<u8>(family) & 3u) << 37;
     key |= static_cast<u64>(static_cast<u8>(weight) & 7u) << 39;
+    if (italic) key |= 1ull << 42;
     return hashInt(0xD4F15Au, key);
 }
 
@@ -72,12 +73,16 @@ public:
     }
 
     GlyphInfo glyph(u32 cp, TextFamily family, f32 size, Weight weight) override {
+        return glyphStyled(cp, family, size, weight, false);
+    }
+
+    GlyphInfo glyphStyled(u32 cp, TextFamily family, f32 size, Weight weight, bool italic) override {
         if (!m_st.ready) return {};
-        u64 key = glyphCacheKey(cp, family, size, weight, m_st.dpi);
+        u64 key = glyphCacheKey(cp, family, size, weight, m_st.dpi, italic);
         if (const GlyphInfo* cached = m_st.cache.find(key)) {
             return *cached;
         }
-        GlyphInfo info = rasterizeDWriteGlyph(m_st, cp, family, size, weight);
+        GlyphInfo info = rasterizeDWriteGlyph(m_st, cp, family, size, weight, italic);
         m_st.cache.getOrInsert(key) = info;
         return info;
     }
@@ -90,7 +95,8 @@ public:
         f32 lh = lineHeight(style);
         f32 asc = ascent(style);
         f32 desc = style.size * pickFace(style.family, style.weight).descentRatio;
-        if (text.empty()) return { 0.0f, lh, asc, desc, lh };
+        f32 capH = style.size * pickFace(style.family, style.weight).capHeightRatio;
+        if (text.empty()) return { 0.0f, lh, asc, desc, lh, capH };
 
         f32 maxW = 0.0f;
         f32 curW = 0.0f;
@@ -138,11 +144,14 @@ public:
             i = next;
         }
         if (curW > maxW) maxW = curW;
-        return { maxW, static_cast<f32>(lines) * lh, asc, desc, lh };
+        return { maxW, static_cast<f32>(lines) * lh, asc, desc, lh, capH };
     }
 
     bool loadFont(Str path, TextFamily slot) override {
         return loadDWriteFontFile(m_st, path, slot);
+    }
+    bool loadFontFromMemory(Span<const u8> data, TextFamily slot) override {
+        return loadDWriteFontMemory(m_st, data, slot);
     }
     const u8* atlasData() const override { return m_st.atlas.data(); }
     u32 atlasWidth() const override { return m_st.atlas.width(); }

@@ -82,7 +82,7 @@ void emitShaderRaw(ContextImpl& ctx, const ShaderCall& call, u8 layer) {
     bk.cmds.push_back(cmd);
 }
 
-void emitStyledTextSpans(ContextImpl& ctx, Span<const TextSpan> spans, Vec2 pos, const TextStyle& style, Rect clip, f32 clipRad, u8 layer) {
+void emitStyledTextSpans(ContextImpl& ctx, Span<const TextSpan> spans, Vec2 pos, const TextStyle& style, Rect clip, Vec4 clipRad, u8 layer) {
     if (!ctx.text || spans.count == 0) return;
     f32 asc = ctx.text->ascent(style);
     f32 lineH = ctx.text->lineHeight(style);
@@ -91,51 +91,58 @@ void emitStyledTextSpans(ContextImpl& ctx, Span<const TextSpan> spans, Vec2 pos,
     f32 startX = cx;
     f32 boost = ctx.theme.dark ? 1.02f : 0.88f;
 
+    auto decoLine = [&](f32 x0, f32 x1, f32 y, f32 th, u32 col) {
+        if (x1 <= x0 + 0.5f) return;
+        QuadInst q{};
+        q.x = x0; q.y = std::floor(y); q.w = x1 - x0; q.h = th;
+        q.clipX = clip.x; q.clipY = clip.y; q.clipW = clip.w; q.clipH = clip.h;
+        q.clipRadTL = clipRad.x; q.clipRadTR = clipRad.y; q.clipRadBR = clipRad.z; q.clipRadBL = clipRad.w;
+        q.bg0 = col; q.bg1 = col; q.opacity = 1.0f; q.kind = QuadSolid;
+        emitQuadRaw(ctx, q, layer);
+    };
+    auto flushDeco = [&](f32 x0, f32 x1, f32 yBase, u32 col) {
+        f32 th = style.size >= 18.0f ? 1.5f : 1.0f;
+        if (style.underline) decoLine(x0, x1, yBase + asc + 2.0f, th, col);
+        if (style.strikethrough) decoLine(x0, x1, yBase + asc - style.size * 0.28f, th, col);
+    };
+
     for (u32 si = 0; si < spans.count; ++si) {
         const TextSpan& sp = spans[si];
         u32 col = sp.color.pack();
         Weight wt = sp.weight != Weight::Regular ? sp.weight : style.weight;
+        f32 segStart = cx;
         size_t i = 0;
         while (i < sp.text.size()) {
             u32 cp = utf8Decode(sp.text, i);
             if (cp == '\r') continue;
             if (cp == '\n') {
-                cx = startX;
-                cy += lineH;
+                flushDeco(segStart, cx, cy, col);
+                cx = startX; segStart = startX; cy += lineH;
                 continue;
             }
             if (cp == '\t') {
-                f32 spAdv = ctx.text->glyphAdvance(' ', style.family, style.size, wt);
-                cx += spAdv * 4.0f;
+                cx += ctx.text->glyphAdvance(' ', style.family, style.size, wt) * 4.0f;
                 continue;
             }
-            GlyphInfo g = ctx.text->glyph(cp, style.family, style.size, wt);
+            GlyphInfo g = ctx.text->glyphStyled(cp, style.family, style.size, wt, style.italic);
             if (g.valid && g.w > 0.0f && g.h > 0.0f) {
                 GlyphInst gi{};
                 gi.x = std::floor(cx + g.bearingX + 0.5f);
                 gi.y = std::floor(cy + asc - g.bearingY + 0.5f);
-                gi.w = g.w;
-                gi.h = g.h;
-                gi.u0 = g.u0;
-                gi.v0 = g.v0;
-                gi.u1 = g.u1;
-                gi.v1 = g.v1;
-                gi.clipX = clip.x;
-                gi.clipY = clip.y;
-                gi.clipW = clip.w;
-                gi.clipH = clip.h;
-                gi.clipRad = clipRad;
-                gi.color = col;
-                gi.gammaBoost = boost;
-                gi.emissive = style.emissive;
+                gi.w = g.w; gi.h = g.h;
+                gi.u0 = g.u0; gi.v0 = g.v0; gi.u1 = g.u1; gi.v1 = g.v1;
+                gi.clipX = clip.x; gi.clipY = clip.y; gi.clipW = clip.w; gi.clipH = clip.h;
+                gi.clipRadTL = clipRad.x; gi.clipRadTR = clipRad.y; gi.clipRadBR = clipRad.z; gi.clipRadBL = clipRad.w;
+                gi.color = col; gi.gammaBoost = boost; gi.emissive = style.emissive;
                 emitGlyphRaw(ctx, gi, layer);
             }
             cx += g.advance + style.tracking;
         }
+        flushDeco(segStart, cx, cy, col);
     }
 }
 
-void emitStyledText(ContextImpl& ctx, Str text, Vec2 pos, const TextStyle& style, Rect clip, f32 clipRad, u8 layer) {
+void emitStyledText(ContextImpl& ctx, Str text, Vec2 pos, const TextStyle& style, Rect clip, Vec4 clipRad, u8 layer) {
     if (text.empty()) return;
     if (!style.wrap) {
         if (style.ellipsis && clip.w > 8.0f && ctx.text) {
@@ -214,35 +221,22 @@ void emitStyledText(ContextImpl& ctx, Str text, Vec2 pos, const TextStyle& style
 
 namespace {
 
-QuadInst makeBaseQuad(Rect r, Rect clip, Vec4 clipRad, const Style& st, f32 opacity) {
-    f32 x0 = std::floor(r.x + 0.5f);
-    f32 y0 = std::floor(r.y + 0.5f);
-    f32 x1 = std::floor(r.x + r.w + 0.5f);
-    f32 y1 = std::floor(r.y + r.h + 0.5f);
+QuadInst makeBaseQuad(Rect r, Rect clip, Vec4 clipRad, const Style& st, f32 opacity, f32 dpi) {
+    f32 s = dpi > 0.25f ? dpi : 1.0f;
+    f32 x0 = std::floor(r.x * s + 0.5f) / s;
+    f32 y0 = std::floor(r.y * s + 0.5f) / s;
+    f32 x1 = std::floor((r.x + r.w) * s + 0.5f) / s;
+    f32 y1 = std::floor((r.y + r.h) * s + 0.5f) / s;
     QuadInst q{};
-    q.x = x0;
-    q.y = y0;
-    q.w = x1 > x0 ? x1 - x0 : r.w;
-    q.h = y1 > y0 ? y1 - y0 : r.h;
-    q.clipX = clip.x;
-    q.clipY = clip.y;
-    q.clipW = clip.w;
-    q.clipH = clip.h;
-    q.clipRadTL = clipRad.x;
-    q.clipRadTR = clipRad.y;
-    q.clipRadBR = clipRad.z;
-    q.clipRadBL = clipRad.w;
-    q.radTL = st.radius.tl;
-    q.radTR = st.radius.tr;
-    q.radBR = st.radius.br;
-    q.radBL = st.radius.bl;
-    q.opacity = opacity;
-    q.rotRad = st.rotDeg * 0.0174532925f;
-    q.scaleX = st.scaleX;
-    q.scaleY = st.scaleY;
-    q.emissive = st.emissive;
-    q.blurSat = st.blurSat;
-    q.blurGrain = st.blurGrain;
+    q.x = x0; q.y = y0; q.w = x1 > x0 ? x1 - x0 : r.w; q.h = y1 > y0 ? y1 - y0 : r.h;
+    q.clipX = clip.x; q.clipY = clip.y; q.clipW = clip.w; q.clipH = clip.h;
+    q.clipRadTL = clipRad.x; q.clipRadTR = clipRad.y; q.clipRadBR = clipRad.z; q.clipRadBL = clipRad.w;
+    q.radTL = st.radius.tl; q.radTR = st.radius.tr; q.radBR = st.radius.br; q.radBL = st.radius.bl;
+    q.opacity = opacity; q.rotRad = st.rotDeg * 0.0174532925f;
+    q.scaleX = st.scaleX; q.scaleY = st.scaleY; q.emissive = st.emissive;
+    q.blurSat = st.blurSat; q.blurGrain = st.blurGrain;
+    q.blurBright = st.blurBright; q.blurContrast = st.blurContrast;
+    q.blurVibrancy = st.blurVibrancy; q.blurTintMix = st.blurTintMix;
     return q;
 }
 
@@ -280,12 +274,11 @@ void ContextImpl::emitTree(u32 idx, Rect clip, Vec4 clipRad, f32 parentOpacity) 
     if (op <= 0.002f) return;
 
     if (n.kind == NodeKind::Icon) {
-        emitIconGeometry(*this, n.icon, r, n.iconColor.mulAlpha(op), clip, layer);
+        emitIconGeometry(*this, n.icon, r, n.iconColor.mulAlpha(op), clip, clipRad, layer);
         return;
     }
 
     if (n.kind == NodeKind::Text) {
-        f32 cr = clipRad.x;
         Vec2 tp = { r.x, r.y };
         if (n.textStyle.align == TextAlign::Center) {
             tp.x = r.x + (r.w - n.fitW) * 0.5f;
@@ -296,33 +289,37 @@ void ContextImpl::emitTree(u32 idx, Rect clip, Vec4 clipRad, f32 parentOpacity) 
         ts.color = ts.color.mulAlpha(op);
         Rect textClip = ts.wrap ? intersectRect(clip, r) : clip;
         if (n.spans.count > 0) {
-            emitStyledTextSpans(*this, n.spans, tp, ts, textClip, cr, layer);
+            emitStyledTextSpans(*this, n.spans, tp, ts, textClip, clipRad, layer);
         } else {
-            emitStyledText(*this, n.text, tp, ts, textClip, cr, layer);
+            emitStyledText(*this, n.text, tp, ts, textClip, clipRad, layer);
         }
         return;
     }
 
+    bool useGroupLayer = n.style.groupLayer && n.style.opacity < 0.999f;
+    f32 drawOp = useGroupLayer ? 1.0f : op;
+    if (useGroupLayer) emitPushLayerRaw(*this, op, layer);
+
     bool visible = !intersectRect(r, clip).empty() || n.style.shadow.visible();
     if (visible && !r.empty()) {
         if (n.style.shadow.visible()) {
-            QuadInst sq = makeBaseQuad(r, clip, clipRad, n.style, op);
+            QuadInst sq = makeBaseQuad(r, clip, clipRad, n.style, drawOp, dpi);
             sq.kind = QuadShadow;
             sq.shadowColor = n.style.shadow.color.pack();
             sq.shdOx = n.style.shadow.ox;
             sq.shdOy = n.style.shadow.oy;
             sq.shdBlur = n.style.shadow.blur;
             sq.shdSpread = n.style.shadow.spread;
-            sq.emissive = 0.0f;
+            sq.emissive = n.style.emissive;
             emitQuadRaw(*this, sq, layer);
         }
 
         if (n.style.blur > 0.5f) {
-            if (!blurBuiltForLayer[layer]) {
+            if (!blurBuiltForLayer[layer] || n.style.blurPerElement) {
                 emitBlurRaw(*this, r, n.style.blur, layer);
                 blurBuiltForLayer[layer] = true;
             }
-            QuadInst bq = makeBaseQuad(r, clip, clipRad, n.style, op);
+            QuadInst bq = makeBaseQuad(r, clip, clipRad, n.style, drawOp, dpi);
             bq.kind = QuadBackdrop;
             bq.bg0 = n.style.bg.pack();
             bq.shdBlur = n.style.blur;
@@ -340,7 +337,7 @@ void ContextImpl::emitTree(u32 idx, Rect clip, Vec4 clipRad, f32 parentOpacity) 
         bool hasGrad = n.style.grad.kind != GradKind::None;
         bool hasBdr = n.style.border.any();
         if (hasImg) {
-            QuadInst iq = makeBaseQuad(r, clip, clipRad, n.style, op);
+            QuadInst iq = makeBaseQuad(r, clip, clipRad, n.style, drawOp, dpi);
             iq.kind = QuadImage;
             iq.texId = n.style.imageTex;
             iq.bg0 = n.style.imageTint.pack();
@@ -383,7 +380,7 @@ void ContextImpl::emitTree(u32 idx, Rect clip, Vec4 clipRad, f32 parentOpacity) 
             emitQuadRaw(*this, iq, layer);
         }
         if (hasBg || hasGrad || (hasBdr && (!hasImg || hasGrad || hasBg))) {
-            QuadInst q = makeBaseQuad(r, clip, clipRad, n.style, op);
+            QuadInst q = makeBaseQuad(r, clip, clipRad, n.style, drawOp, dpi);
             q.kind = QuadSolid;
             if (hasGrad) {
                 q.bg0 = n.style.grad.from.pack();
@@ -410,7 +407,7 @@ void ContextImpl::emitTree(u32 idx, Rect clip, Vec4 clipRad, f32 parentOpacity) 
         }
 
         if (n.style.insetShadow.visible()) {
-            QuadInst iq = makeBaseQuad(r, clip, clipRad, n.style, op);
+            QuadInst iq = makeBaseQuad(r, clip, clipRad, n.style, drawOp, dpi);
             iq.kind = QuadInsetShadow;
             iq.shadowColor = n.style.insetShadow.color.pack();
             iq.shdOx = n.style.insetShadow.ox;
@@ -431,28 +428,42 @@ void ContextImpl::emitTree(u32 idx, Rect clip, Vec4 clipRad, f32 parentOpacity) 
     }
 
     if (n.customDrawIdx != kInvalidIndex && n.customDrawIdx < customDraws.size() && owner) {
+        clipStack.push_back({ childClip, childClipRad });
         customDraws[n.customDrawIdx](*owner, r, childClip, childClipRad, layer);
+        clipStack.pop_back();
     }
 
     for (u32 c = n.firstChild; c != kInvalidIndex; c = tree.get(c).nextSibling) {
-        emitTree(c, childClip, childClipRad, op);
+        emitTree(c, childClip, childClipRad, useGroupLayer ? 1.0f : op);
     }
 
-    if (n.style.scrollY && n.contentH > r.h + 1.0f && r.h > 24.0f) {
-        f32 trackH = r.h - 8.0f;
-        f32 ratio = r.h / n.contentH;
-        f32 thumbH = ratio * trackH;
-        if (thumbH < 24.0f) thumbH = 24.0f;
-        f32 maxScroll = n.contentH - r.h;
-        f32 frac = maxScroll > 0.0f ? n.scrollY / maxScroll : 0.0f;
-        f32 thumbY = r.y + 4.0f + frac * (trackH - thumbH);
-        Rect tr = { r.right() - 7.0f, thumbY, 4.0f, thumbH };
-        Style tst{};
-        tst.radius = Radius::pill();
-        QuadInst sq = makeBaseQuad(tr, childClip, Vec4{}, tst, op);
-        sq.bg0 = (theme.dark ? Color::rgba(255, 255, 255, 42) : Color::rgba(15, 23, 42, 42)).pack();
-        emitQuadRaw(*this, sq, layer);
+    bool hasVBar = n.style.scrollY && n.contentH > r.h + 1.0f && r.h > 24.0f;
+    bool hasHBar = n.style.scrollX && n.contentW > r.w + 1.0f && r.w > 24.0f;
+    u32 barCol = (theme.dark ? Color::rgba(255, 255, 255, 42) : Color::rgba(15, 23, 42, 42)).pack();
+    auto drawBar = [&](Rect tr) {
+        Style tst{}; tst.radius = Radius::pill();
+        QuadInst sq = makeBaseQuad(tr, childClip, Vec4{}, tst, drawOp, dpi);
+        sq.bg0 = barCol; emitQuadRaw(*this, sq, layer);
+    };
+    if (hasVBar) {
+        f32 trackH = r.h - 8.0f - (hasHBar ? 8.0f : 0.0f);
+        if (trackH > 12.0f) {
+            f32 thumbH = clampf((r.h / n.contentH) * trackH, 24.0f, trackH);
+            f32 maxS = n.contentH - r.h;
+            f32 thumbY = r.y + 4.0f + (maxS > 0.0f ? n.scrollY / maxS : 0.0f) * (trackH - thumbH);
+            drawBar({ r.right() - 7.0f, thumbY, 4.0f, thumbH });
+        }
     }
+    if (hasHBar) {
+        f32 trackW = r.w - 8.0f - (hasVBar ? 8.0f : 0.0f);
+        if (trackW > 12.0f) {
+            f32 thumbW = clampf((r.w / n.contentW) * trackW, 24.0f, trackW);
+            f32 maxS = n.contentW - r.w;
+            f32 thumbX = r.x + 4.0f + (maxS > 0.0f ? n.scrollX / maxS : 0.0f) * (trackW - thumbW);
+            drawBar({ thumbX, r.bottom() - 7.0f, thumbW, 4.0f });
+        }
+    }
+    if (useGroupLayer) emitPopLayerRaw(*this, layer);
 }
 
 void ContextImpl::flushBuckets() {

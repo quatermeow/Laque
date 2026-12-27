@@ -81,7 +81,10 @@ float lqFbm(float2 p) {
 float3 lqPalette(float t, float3 a, float3 b, float3 c, float3 d) {
     return a + b * cos(6.2831853 * (c * t + d));
 }
-float3 lqSrgbToLin(float3 c) { return pow(max(c, 0.0), 2.2); }
+float3 lqSrgbToLin(float3 c) {
+    c = max(c, 0.0);
+    return lerp(c / 12.92, pow(max((c + 0.055) / 1.055, 1e-6), 2.4), step(0.04045, c));
+}
 float lqSdRoundBox(float2 p, float2 b, float4 r) {
     r.xy = (p.x > 0.0) ? r.yz : r.xw;
     r.x = (p.y > 0.0) ? r.y : r.x;

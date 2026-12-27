@@ -93,10 +93,14 @@ struct ToggleStyle {
     f32 w = 34.0f;
     f32 h = 18.0f;
     f32 knobPad = 2.0f;
+    f32 radius = -1.0f;
+    f32 knobRadius = -1.0f;
+    f32 knobRingWidth = 0.0f;
     Color activeBg = Color::transparent();
     Color trackBg = Color::transparent();
     Color activeKnob = Color::transparent();
     Color idleKnob = Color::transparent();
+    Color knobRingColor = Color::transparent();
     Color border = Color::transparent();
     bool showBorder = true;
 };
@@ -105,9 +109,16 @@ struct SliderStyle {
     f32 w = 180.0f;
     f32 trackH = 4.0f;
     f32 knobSize = 14.0f;
+    f32 radius = -1.0f;
+    i32 steps = 0;
+    bool dotMode = false;
+    f32 dotSize = 5.0f;
+    bool showFill = true;
     Color fill = Color::transparent();
     Color track = Color::transparent();
     Color knob = Color::transparent();
+    Color activeDotColor = Color::transparent();
+    Color idleDotColor = Color::transparent();
     bool knobBorder = true;
 };
 
@@ -231,10 +242,54 @@ bool multiCombo(Context& ui, Id id, bool* selected, Span<const Str> items, f32 h
 bool multiCombo(Context& ui, Id id, bool* selected, Span<const Str> items, const ComboStyle& style);
 bool bannerSection(Context& ui, Id id, Str title, bool& open, Color activeBg, Color idleBg, Color fg, const Context::Fn& body, f32 h = 28.0f, f32 radius = 6.0f);
 bool bannerSection(Context& ui, Id id, Str title, bool& open, const BannerStyle& style, const Context::Fn& body);
-bool colorPicker(Context& ui, Id id, Color& color, bool showAlpha = false);
-bool colorPicker(Context& ui, Str key, Color& color, bool showAlpha = false);
+struct PopupOpts {
+    f32 width = 220.0f;
+    f32 estHeight = 180.0f;
+    f32 gap = 6.0f;
+    u8 layer = 4;
+    bool flipUp = true;
+    bool closeOnOutside = true;
+    bool closeOnEsc = true;
+    Color bg = Color::transparent();
+    Color border = Color::transparent();
+    f32 radius = 8.0f;
+    f32 pad = 8.0f;
+};
+
+void popup(Context& ui, Id id, Rect anchor, bool& open, const PopupOpts& opts, const Context::Fn& body);
+void popup(Context& ui, Str key, Rect anchor, bool& open, const PopupOpts& opts, const Context::Fn& body);
+
+struct ColorPickerStyle {
+    f32 width = 228.0f;
+    f32 svHeight = 0.0f;
+    f32 barThickness = 18.0f;
+    f32 gap = 8.0f;
+    f32 radius = 6.0f;
+    f32 cursorRadius = 6.0f;
+    f32 cursorThickness = 2.0f;
+    bool showAlpha = false;
+    bool showHue = true;
+    bool showModes = true;
+    bool showInputs = true;
+    bool showCompare = false;
+    bool showSwatches = false;
+    Span<const Color> swatches = {};
+    bool compact = false;
+    bool verticalHue = true;
+    Color border = Color::transparent();
+    Color cursorOuter = Color::white();
+    Color cursorInner = Color::black(0.75f);
+    Color bg = Color::transparent();
+};
+
+bool colorPicker(Context& ui, Id id, Color& color, bool showAlpha = false, bool compact = false, f32 width = 228.0f);
+bool colorPicker(Context& ui, Str key, Color& color, bool showAlpha = false, bool compact = false, f32 width = 228.0f);
+bool colorPicker(Context& ui, Id id, Color& color, const ColorPickerStyle& style);
+bool colorPicker(Context& ui, Str key, Color& color, const ColorPickerStyle& style);
 bool colorEdit(Context& ui, Id id, Color& color, bool showAlpha = false);
 bool colorEdit(Context& ui, Str key, Color& color, bool showAlpha = false);
+bool colorEdit(Context& ui, Id id, Color& color, const ColorPickerStyle& style);
+bool colorEdit(Context& ui, Str key, Color& color, const ColorPickerStyle& style);
 
 void menuBar(Context& ui, const Context::Fn& items);
 void menuTrigger(Context& ui, Id id, Str label, bool& open, const Context::Fn& items);
@@ -261,5 +316,55 @@ bool drawer(Context& ui, Str title, bool& open, bool rightSide, const Context::F
 bool keybind(Context& ui, Id id, Key& key, u8& mods, Str label = {});
 bool keybind(Context& ui, Str label, Key& key, u8& mods);
 void toastStack(Context& ui, Span<const ToastItem> items);
+
+struct WindowState {
+    Rect rect = { 80.0f, 80.0f, 280.0f, 240.0f };
+    bool open = true;
+    bool collapsed = false;
+    u8 layer = 2;
+};
+
+struct WindowOpts {
+    Str title = "Window";
+    Icon icon = Icon::None;
+    bool movable = true;
+    bool resizable = true;
+    bool collapsible = true;
+    bool closable = true;
+    bool showTitlebar = true;
+    bool useGlass = false;
+    BlurStyle glass = BlurStyle::darkGlass(18.0f);
+    bool useGlow = false;
+    GlowStyle glow = {};
+    Vec2 minSize = { 160.0f, 96.0f };
+    Vec2 maxSize = { 1600.0f, 1200.0f };
+    f32 radius = 10.0f;
+    Color bg = Color::transparent();
+    Color border = Color::transparent();
+};
+
+bool floatingWindow(Context& ui, Id id, WindowState& state, const WindowOpts& opts, const Context::Fn& body);
+bool floatingWindow(Context& ui, Str key, WindowState& state, const WindowOpts& opts, const Context::Fn& body);
+
+Response animatedIcon(Context& ui, Id id, Icon glyph, f32 size, Color color, IconAnim anim = IconAnim::Pop, bool hoverGlow = false);
+Response animatedIcon(Context& ui, Str key, Icon glyph, f32 size, Color color, IconAnim anim = IconAnim::Pop, bool hoverGlow = false);
+Response animatedIconButton(Context& ui, Id id, Icon glyph, f32 btnSize = 30.0f, f32 iconSize = 15.0f, IconAnim anim = IconAnim::Spin, bool active = false, Color fg = Color::transparent(), f32 radius = 7.0f);
+Response animatedIconButton(Context& ui, Str key, Icon glyph, f32 btnSize = 30.0f, f32 iconSize = 15.0f, IconAnim anim = IconAnim::Spin, bool active = false, Color fg = Color::transparent(), f32 radius = 7.0f);
+
+bool selectable(Context& ui, Id id, bool& selected, Str label, f32 height = 24.0f, Icon icon = Icon::None);
+bool selectable(Context& ui, Str key, bool& selected, Str label, f32 height = 24.0f, Icon icon = Icon::None);
+bool radioButton(Context& ui, Id id, bool active, Str label);
+bool radioGroup(Context& ui, Id id, i32& selected, Span<const Str> items, bool horizontal = false);
+bool listBox(Context& ui, Id id, i32& selected, Span<const Str> items, f32 height = 140.0f, Str filter = {});
+bool collapsingHeader(Context& ui, Id id, Str title, bool& open, const Context::Fn& body);
+bool sliderInt(Context& ui, Id id, i32& value, i32 minV, i32 maxV, f32 width = 180.0f, const SliderStyle& style = {});
+bool sliderAngle(Context& ui, Id id, f32& deg, f32 minDeg = -180.0f, f32 maxDeg = 180.0f, f32 width = 180.0f);
+bool sliderVec2(Context& ui, Id id, Vec2& value, f32 minV, f32 maxV);
+bool inputInt(Context& ui, Id id, i32& value, i32 step = 1);
+bool inputFloat(Context& ui, Id id, f32& value, f32 step = 0.1f, const char* fmt = "%.2f");
+void bulletText(Context& ui, Str text);
+bool textLink(Context& ui, Id id, Str label);
+void helpMarker(Context& ui, Str tipText);
+void flowGrid(Context& ui, f32 minColW, f32 gap, i32 count, const std::function<void(i32)>& itemFn);
 
 }

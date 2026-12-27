@@ -1,3 +1,4 @@
+#include "render/core/plan.h"
 #include "render/d3d11/internal.h"
 #include <algorithm>
 #include <cmath>
@@ -73,14 +74,14 @@ void uploadAtlas(D3D11State& st, const DrawList& list) {
 }
 
 f32 srgbToLinScalar(f32 c) {
-    return std::pow(clampf(c, 0.0f, 1.0f), 2.2f);
+    c = clampf(c, 0.0f, 1.0f);
+    return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
 }
 
 void blurLevelsForRadius(f32 radius, u32& lo, u32& hi) {
-    f32 r = radius < 2.0f ? 2.0f : radius;
-    f32 lvl = clampf(std::log2(r) - 1.5f, 0.0f, static_cast<f32>(kBlurLevels - 1));
-    lo = static_cast<u32>(std::floor(lvl));
-    hi = lo + 1 < kBlurLevels ? lo + 1 : lo;
+    rcore::BlurPlan p = rcore::computeBlurPlan(radius);
+    lo = p.lo;
+    hi = p.hi;
 }
 
 }
@@ -105,6 +106,7 @@ void renderD3D11Frame(D3D11State& st, const DrawList& list) {
 
     st.bloomActive = list.bloom.enabled && list.bloom.intensity > 0.001f && ensureD3D11BloomTargets(st);
     st.blurValid = false;
+    st.layerDepth = 0;
 
     if (list.quadCount > 0) {
         ensureStructured(st, st.quadBuf, st.quadSrv, st.quadCap, list.quadCount, sizeof(QuadInst));
@@ -144,7 +146,9 @@ void renderD3D11Frame(D3D11State& st, const DrawList& list) {
         st.transparent ? 0.0f : srgbToLinScalar(list.clearColor.b),
         st.transparent ? 0.0f : 1.0f,
     };
-    st.ctx->ClearRenderTargetView(st.rtv, clearCol);
+    if (!st.externalMode) {
+        st.ctx->ClearRenderTargetView(st.rtv, clearCol);
+    }
     if (st.bloomActive) clearD3D11Emissive(st);
 
     st.ctx->RSSetState(st.raster);
@@ -172,8 +176,18 @@ void renderD3D11Frame(D3D11State& st, const DrawList& list) {
 
     for (u32 i = 0; i < list.cmdCount; ++i) {
         const DrawCmd& cmd = list.cmds[i];
+        if (cmd.kind == CmdKind::PushLayer) {
+            pushD3D11Layer(st, cmd.layerOpacity);
+            bindCommon();
+            continue;
+        }
+        if (cmd.kind == CmdKind::PopLayer) {
+            popD3D11Layer(st);
+            bindCommon();
+            continue;
+        }
         if (cmd.kind == CmdKind::Blur) {
-            runD3D11BackdropBlur(st);
+            runD3D11BackdropBlur(st, cmd.blurRadius);
             bindCommon();
             continue;
         }
@@ -251,6 +265,7 @@ void renderD3D11Frame(D3D11State& st, const DrawList& list) {
         }
     }
 
+    while (st.layerDepth > 0) popD3D11Layer(st);
     if (st.bloomActive) {
         runD3D11Bloom(st, list.bloom);
     }

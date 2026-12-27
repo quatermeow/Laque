@@ -18,9 +18,11 @@ bool createD3D11Targets(D3D11State& st, u32 width, u32 height) {
 }
 
 void releaseD3D11Targets(D3D11State& st) {
+    releaseD3D11Layers(st);
     releaseD3D11BlurTargets(st);
     releaseD3D11BloomTargets(st);
-    if (st.rtv) { st.rtv->Release(); st.rtv = nullptr; }
+    if (st.rtv && !st.externalMode) { st.rtv->Release(); }
+    st.rtv = nullptr;
     if (st.backBuf) { st.backBuf->Release(); st.backBuf = nullptr; }
 }
 
@@ -148,6 +150,7 @@ public:
         return createD3D11TextureRgba(m_st, width, height, rgba);
     }
     TextureId loadTexture(Str path) override { return loadD3D11Texture(m_st, path); }
+    TextureId loadTextureFromMemory(Span<const u8> data) override { return loadD3D11TextureFromMemory(m_st, data); }
     Vec2 textureSize(TextureId tex) const override { return getD3D11TextureSize(m_st, tex); }
     void destroyTexture(TextureId tex) override { destroyD3D11Texture(m_st, tex); }
     ShaderId createShader(Str hlslPixelSrc, Str entry) override {

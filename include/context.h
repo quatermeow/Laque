@@ -42,6 +42,14 @@ struct ScrollState {
     f32 viewH = 0.0f;
 };
 
+struct DragPayload {
+    Id sourceId = kNoId;
+    Str tag = {};
+    const void* data = nullptr;
+    u32 size = 0;
+    u64 value = 0;
+};
+
 struct ContextImpl;
 
 class Context {
@@ -64,6 +72,7 @@ public:
 
     TextureId createTextureRgba(u32 width, u32 height, const u8* rgba);
     TextureId loadTexture(Str path);
+    TextureId loadTextureFromMemory(Span<const u8> data);
     Vec2 textureSize(TextureId tex) const;
     void destroyTexture(TextureId tex);
     ShaderId createShader(Str hlslPixelSrc, Str entry = "psMain");
@@ -72,6 +81,7 @@ public:
     void destroyShader(ShaderId shader);
     Str lastShaderError() const;
     bool loadFont(Str path, TextFamily slot);
+    bool loadFontFromMemory(Span<const u8> data, TextFamily slot);
 
     Vec2 viewport() const;
     f32 dpiScale() const;
@@ -93,6 +103,7 @@ public:
     f32 hoverAnim(Id id);
     f32 activeAnim(Id id);
     f32 focusAnim(Id id);
+    MotionState evalMotion(Id id, const Motion& hover, const Motion& active = {}, const Motion& idle = {});
 
     bool hovered(Id id) const;
     bool pressed(Id id) const;
@@ -101,7 +112,18 @@ public:
     void setFocus(Id id);
     void clearFocus();
     Id focusedId() const;
+    Id hoveredId() const;
+    Id activeId() const;
+    void focusNext();
+    void focusPrev();
     Rect prevRect(Id id) const;
+    bool wantCaptureMouse() const;
+    bool wantCaptureKeyboard() const;
+    bool isItemHovered() const;
+    bool isItemClicked() const;
+    bool isItemActive() const;
+    bool isItemFocused() const;
+    Response lastResponse() const;
 
     Vec2 mousePos() const;
     Vec2 mouseDelta() const;
@@ -110,6 +132,7 @@ public:
     bool mouseClicked(MouseBtn btn = MouseBtn::Left) const;
     bool mouseDoubleClicked() const;
     bool keyPressed(Key key, u8 mods = ModNone) const;
+    bool keyPressedAny(Key key) const;
     bool keyDown(Key key) const;
     u8 modifiers() const;
     Span<const u32> textInputs() const;
@@ -120,8 +143,35 @@ public:
 
     void setCursor(Cursor c);
     void setPlatform(Platform* p);
+    bool hasClipboardText() const;
     Str clipboard() const;
     void setClipboard(Str text);
+    Span<const Str> droppedFiles() const;
+    void clearDroppedFiles();
+    Str imeText() const;
+    u32 imeCursor() const;
+    void setImeRect(Rect r);
+    Str openFileDialog(Str title, Str filter = {});
+    Str saveFileDialog(Str title, Str defaultName = {}, Str filter = {});
+    Str pickFolderDialog(Str title = {});
+    bool openUrl(Str url);
+    bool revealPath(Str path);
+    void setWindowTitle(Str title);
+    void setAlwaysOnTop(bool top);
+    void setClickThrough(bool enabled);
+    void setWindowOpacity(f32 opacity);
+    void setWindowPos(i32 x, i32 y);
+    Vec2 windowPos() const;
+    Vec2 screenSize() const;
+    Rect workArea() const;
+    void minimizeWindow();
+    void toggleMaximizeWindow();
+    bool isWindowMaximized() const;
+    bool isWindowMinimized() const;
+    bool isWindowFocused() const;
+    void focusWindow();
+    void setMinWindowSize(i32 w, i32 h);
+    void requestClose();
     HitZone hitTestWindow(f32 x, f32 y, f32 resizeBorder) const;
 
     u32 beginNode(Id id, const Style& style);
@@ -132,19 +182,70 @@ public:
 
     void emitQuad(const QuadInst& q, u8 layer = 0);
     void emitRect(Rect r, Color bg, Radius rad = {}, Border bdr = {}, u8 layer = 0);
+    void emitGradientRect(Rect r, Gradient grad, Radius rad = {}, Border bdr = {}, u8 layer = 0);
     void emitBorderRect(Rect r, Border bdr, Radius rad = {}, u8 layer = 0);
     void emitShadow(Rect r, Shadow shd, Radius rad = {}, bool inset = false, u8 layer = 0);
-    void emitText(Str text, Vec2 pos, const TextStyle& style, Rect clip, f32 clipRad = 0.0f, u8 layer = 0);
-    void emitTextSpans(Span<const TextSpan> spans, Vec2 pos, const TextStyle& style, Rect clip, f32 clipRad = 0.0f, u8 layer = 0);
-    void emitIcon(Icon icon, Rect r, Color color, Rect clip, u8 layer = 0);
+    void emitText(Str text, Vec2 pos, const TextStyle& style, Rect clip = {}, f32 clipRad = 0.0f, u8 layer = 0);
+    void emitText(Str text, Vec2 pos, const TextStyle& style, Rect clip, Vec4 clipRad, u8 layer = 0);
+    void emitTextCentered(Str text, Rect box, const TextStyle& style, Rect clip = {}, f32 clipRad = 0.0f, u8 layer = 0);
+    void emitTextCentered(Str text, Rect box, const TextStyle& style, Rect clip, Vec4 clipRad, u8 layer = 0);
+    void emitTextInRect(Str text, Rect box, const TextStyle& style, VAlign valign = VAlign::Middle, u8 layer = 0);
+    void emitTextSpans(Span<const TextSpan> spans, Vec2 pos, const TextStyle& style, Rect clip = {}, f32 clipRad = 0.0f, u8 layer = 0);
+    void emitTextSpans(Span<const TextSpan> spans, Vec2 pos, const TextStyle& style, Rect clip, Vec4 clipRad, u8 layer = 0);
+    void emitIcon(Icon icon, Rect r, Color color, Rect clip = {}, u8 layer = 0);
+    void emitIcon(Icon icon, Rect r, Color color, Rect clip, Vec4 clipRad, u8 layer = 0);
+    void emitIconTransformed(Icon icon, Rect r, Color color, f32 rotDeg, Vec2 scale, f32 strokeMul = 1.0f, f32 emissive = 0.0f, u8 layer = 0);
     void emitTri(const TriVert& a, const TriVert& b, const TriVert& c, u8 layer = 0);
+    void emitLine(Vec2 a, Vec2 b, f32 width, Color color, Rect clip = {}, Vec4 clipRad = {}, u8 layer = 0, f32 aa = 0.8f, f32 emissive = 0.0f);
+    void emitLineDashed(Vec2 a, Vec2 b, f32 width, Color color, f32 dashLen = 6.0f, f32 gapLen = 4.0f, Rect clip = {}, Vec4 clipRad = {}, u8 layer = 0, f32 aa = 0.8f);
+    void emitPolyline(Span<const Vec2> pts, f32 width, Color color, bool closed = false, Rect clip = {}, Vec4 clipRad = {}, u8 layer = 0, f32 aa = 0.8f, f32 emissive = 0.0f);
+    void emitCircle(Vec2 center, f32 radius, Color color, i32 segs = 24, Rect clip = {}, Vec4 clipRad = {}, u8 layer = 0, f32 aa = 0.8f, f32 emissive = 0.0f);
+    void emitRing(Vec2 center, f32 radius, f32 width, Color color, i32 segs = 28, Rect clip = {}, Vec4 clipRad = {}, u8 layer = 0, f32 aa = 0.8f, f32 emissive = 0.0f);
+    void emitArc(Vec2 center, f32 radius, f32 startRad, f32 endRad, f32 width, Color color, i32 segs = 24, Rect clip = {}, Vec4 clipRad = {}, u8 layer = 0, f32 aa = 0.8f, f32 emissive = 0.0f);
+    void emitTriangle(Vec2 a, Vec2 b, Vec2 c, Color color, u8 layer = 0, f32 emissive = 0.0f);
+    void emitBezier(Vec2 p0, Vec2 c1, Vec2 c2, Vec2 p1, f32 width, Color color, i32 segs = 20, u8 layer = 0, f32 aa = 0.8f, f32 emissive = 0.0f);
+    void emitQuadBezier(Vec2 p0, Vec2 c, Vec2 p1, f32 width, Color color, i32 segs = 16, u8 layer = 0, f32 aa = 0.8f, f32 emissive = 0.0f);
     void emitBlur(Rect r, f32 radius, u8 layer = 0);
-    void emitImage(TextureId tex, Rect r, Rect clip, Vec4 clipRad = {}, Radius rad = {}, ImageFit fit = ImageFit::Cover, Color tint = Color::white(), f32 emissive = 0.0f, u8 layer = 0);
+    void emitBlur(Rect r, const BlurStyle& style, Radius rad = {}, u8 layer = 0);
+    void emitGlow(Rect r, const GlowStyle& glow, Radius rad = {}, u8 layer = 0);
+    void emitGlowCircle(Vec2 center, f32 radius, const GlowStyle& glow, u8 layer = 0);
+    void emitImage(TextureId tex, Rect r, Radius rad = {}, Color tint = Color::white(), ImageFit fit = ImageFit::Cover, u8 layer = 0);
+    void emitImage(TextureId tex, Rect r, Rect clip, Vec4 clipRad, Radius rad = {}, ImageFit fit = ImageFit::Cover, Color tint = Color::white(), f32 emissive = 0.0f, u8 layer = 0);
     void emitShader(ShaderId shader, Rect r, Rect clip, Vec4 clipRad = {}, Radius rad = {}, const ShaderParams& params = {}, f32 opacity = 1.0f, f32 emissive = 0.0f, u8 layer = 0, TextureId tex = kNoTexture);
+
+    TextMetrics measureText(Str text, const TextStyle& style = {}, f32 maxWidth = 0.0f);
+    void pushClip(Rect rect, Radius rad = {});
+    void popClip();
+    void withClip(Rect rect, Radius rad, const std::function<void()>& fn);
+    Rect currentClip() const;
+    Vec4 currentClipRad() const;
+
+    void pushOpacity(f32 opacity);
+    void popOpacity();
+    void withOpacity(f32 opacity, const std::function<void()>& fn);
+    f32 currentOpacity() const;
+
+    void pushDisabled(bool disabled);
+    void popDisabled();
+    void withDisabled(bool disabled, const std::function<void()>& fn);
+    bool isDisabled() const;
+
+    void pushTransform(Vec2 translate, f32 rotDeg = 0.0f, Vec2 scale = { 1.0f, 1.0f });
+    void popTransform();
+    void withTransform(Vec2 translate, f32 rotDeg, Vec2 scale, const std::function<void()>& fn);
+    Vec2 transformPoint(Vec2 p) const;
 
     TextEngine& textEngine();
     Response queryResponse(Id id) const;
+    Response hit(Id id, Rect rect, Cursor cursor = Cursor::Hand, bool focusable = false, u8 layer = 0);
     void registerDragValue(Id id, f32* value, f32 minV, f32 maxV, bool vertical);
+
+    bool beginDragSource(Id id, Str tag, const void* data, u32 size, const std::function<void()>& preview = {});
+    bool beginDragValueSource(Id id, Str tag, u64 value, const std::function<void()>& preview = {});
+    bool acceptDragTarget(Id id, Str tag, DragPayload& out);
+    bool isDraggingPayload(Str tag = {}) const;
+    DragPayload activePayload() const;
+    void cancelDragPayload();
 
     using Fn = std::function<void()>;
 
@@ -162,6 +263,10 @@ public:
 
     Response scroll(Id id, const Style& style, const Fn& children);
     Response scroll(Str key, const Style& style, const Fn& children);
+    Response scrollX(Id id, const Style& style, const Fn& children);
+    Response scrollX(Str key, const Style& style, const Fn& children);
+    Response scrollXY(Id id, const Style& style, const Fn& children);
+    Response scrollXY(Str key, const Style& style, const Fn& children);
 
     using CanvasFn = std::function<void(Context&, Rect, Rect, Vec4, u8)>;
     Response canvas(Id id, const Style& style, CanvasFn drawFn);

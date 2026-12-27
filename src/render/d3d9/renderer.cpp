@@ -1,3 +1,4 @@
+#include "render/core/plan.h"
 #include "render/d3d9/internal.h"
 #include "render/d3d9/shaders.h"
 #include "render/png.h"
@@ -125,17 +126,34 @@ public:
         m_verts.clear();
         struct Range { CmdKind kind; u32 start; u32 count; u32 offset; };
         std::vector<Range> ranges;
+        rcore::LayerOpTable ops;
+        rcore::resolveLayerOpacities(list, ops);
         for (u32 i = 0; i < list.cmdCount; ++i) {
             const DrawCmd& cmd = list.cmds[i];
             u32 s = static_cast<u32>(m_verts.size());
             if (cmd.kind == CmdKind::Quads) {
-                for (u32 k = 0; k < cmd.count; ++k) pushQuad(list.quads[cmd.offset + k]);
+                for (u32 k = 0; k < cmd.count; ++k) {
+                    u32 idx = cmd.offset + k;
+                    QuadInst q = list.quads[idx];
+                    q.opacity *= ops.quadOp[idx];
+                    pushQuad(q);
+                }
                 ranges.push_back({ CmdKind::Quads, s, static_cast<u32>(m_verts.size()) - s, cmd.offset });
             } else if (cmd.kind == CmdKind::Glyphs) {
-                for (u32 k = 0; k < cmd.count; ++k) pushGlyph(list.glyphs[cmd.offset + k]);
+                for (u32 k = 0; k < cmd.count; ++k) {
+                    u32 idx = cmd.offset + k;
+                    GlyphInst g = list.glyphs[idx];
+                    g.color = rcore::scalePackedAlpha(g.color, ops.glyphOp[idx]);
+                    pushGlyph(g);
+                }
                 ranges.push_back({ CmdKind::Glyphs, s, static_cast<u32>(m_verts.size()) - s, cmd.offset });
             } else if (cmd.kind == CmdKind::Tris) {
-                for (u32 k = 0; k < cmd.count; ++k) pushTri(list.tris[cmd.offset + k]);
+                for (u32 k = 0; k < cmd.count; ++k) {
+                    u32 idx = cmd.offset + k;
+                    TriVert tv = list.tris[idx];
+                    tv.color = rcore::scalePackedAlpha(tv.color, ops.triOp[idx]);
+                    pushTri(tv);
+                }
                 ranges.push_back({ CmdKind::Tris, s, static_cast<u32>(m_verts.size()) - s, cmd.offset });
             } else if (cmd.kind == CmdKind::Blur) {
                 ranges.push_back({ CmdKind::Blur, 0, 0, 0 });
@@ -203,6 +221,10 @@ public:
     TextureId loadTexture(Str path) override {
         u32 w = 0, h = 0; std::vector<u8> rgba;
         return loadImageRgba(path, w, h, rgba) ? createTextureRgba(w, h, rgba.data()) : kNoTexture;
+    }
+    TextureId loadTextureFromMemory(Span<const u8> data) override {
+        u32 w = 0, h = 0; std::vector<u8> rgba;
+        return loadImageRgbaFromMemory(data, w, h, rgba) ? createTextureRgba(w, h, rgba.data()) : kNoTexture;
     }
     Vec2 textureSize(TextureId tex) const override {
         if (tex == kNoTexture || tex > m_st.textures.size()) return {};
@@ -290,7 +312,7 @@ private:
         for (int i = 0; i < 6; ++i) {
             m_verts.push_back({ g.x + uvs[i][0] * g.w, g.y + uvs[i][1] * g.h, r, gg, b, a, 0,0,0,0, 0,0,0,0,
                 0,0,0,0, lerpf(g.u0, g.u1, uvs[i][0]), lerpf(g.v0, g.v1, uvs[i][1]), 0,0,
-                0,0,0,0, g.clipX, g.clipY, g.clipW, g.clipH, g.clipRad, g.clipRad, g.clipRad, g.clipRad, 2.0f, 1.0f, 0.0f, 0.0f });
+                0,0,0,0, g.clipX, g.clipY, g.clipW, g.clipH, g.clipRadTL, g.clipRadTR, g.clipRadBR, g.clipRadBL, 2.0f, 1.0f, 0.0f, 0.0f });
         }
     }
 
