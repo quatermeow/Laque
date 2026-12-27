@@ -9,7 +9,7 @@ void arrangeAbsChildrenW(NodeTree& tree, Arena& arena, u32 parentIdx) {
     const LayoutNode& n = tree.get(parentIdx);
     for (u32 c = n.firstChild; c != kInvalidIndex; c = tree.get(c).nextSibling) {
         const LayoutNode& ch = tree.get(c);
-        if (ch.style.pos != Position::Absolute) continue;
+        if (ch.style.pos != Position::Absolute || ch.style.display == Display::None) continue;
         f32 px = 0.0f, pw = 0.0f;
         resolveAbsoluteAxis(ch, true, n.rectX, n.rectW, px, pw);
         arrangeWidths(tree, arena, c, px, pw);
@@ -20,7 +20,7 @@ void arrangeAbsChildrenH(NodeTree& tree, Arena& arena, u32 parentIdx) {
     const LayoutNode& n = tree.get(parentIdx);
     for (u32 c = n.firstChild; c != kInvalidIndex; c = tree.get(c).nextSibling) {
         const LayoutNode& ch = tree.get(c);
-        if (ch.style.pos != Position::Absolute) continue;
+        if (ch.style.pos != Position::Absolute || ch.style.display == Display::None) continue;
         f32 py = 0.0f, ph = 0.0f;
         resolveAbsoluteAxis(ch, false, n.rectY, n.rectH, py, ph);
         arrangeHeights(tree, arena, c, py, ph);
@@ -225,6 +225,10 @@ void arrangeColWrapHeights(NodeTree& tree, Arena& arena, u32 idx, const u32* flo
 void arrangeWidths(NodeTree& tree, Arena& arena, u32 idx, f32 x, f32 availW) {
     if (idx == kInvalidIndex) return;
     LayoutNode& n = tree.get(idx);
+    if (n.style.display == Display::None) {
+        n.rectX = x; n.rectW = 0.0f;
+        return;
+    }
     n.rectX = x;
     n.rectW = clampDim(availW, n.style.minW, n.style.maxW);
     if (n.kind != NodeKind::Box) return;
@@ -234,6 +238,10 @@ void arrangeWidths(NodeTree& tree, Arena& arena, u32 idx, f32 x, f32 availW) {
     if (innerW < 0.0f) innerW = 0.0f;
 
     arrangeAbsChildrenW(tree, arena, idx);
+    if (n.style.layout == LayoutMode::Grid) {
+        arrangeGridWidths(tree, arena, idx, innerX, innerW);
+        return;
+    }
     u32 flowCount = countFlowChildren(tree, idx);
     if (flowCount == 0) {
         n.contentW = n.style.pad.horiz();
@@ -319,6 +327,10 @@ void arrangeWidths(NodeTree& tree, Arena& arena, u32 idx, f32 x, f32 availW) {
 void arrangeHeights(NodeTree& tree, Arena& arena, u32 idx, f32 y, f32 availH) {
     if (idx == kInvalidIndex) return;
     LayoutNode& n = tree.get(idx);
+    if (n.style.display == Display::None) {
+        n.rectY = y; n.rectH = 0.0f;
+        return;
+    }
     n.rectY = y;
     n.rectH = clampDim(availH, n.style.minH, n.style.maxH);
     if (n.kind != NodeKind::Box) return;
@@ -331,6 +343,10 @@ void arrangeHeights(NodeTree& tree, Arena& arena, u32 idx, f32 y, f32 availH) {
     if (innerH < 0.0f) innerH = 0.0f;
 
     arrangeAbsChildrenH(tree, arena, idx);
+    if (n.style.layout == LayoutMode::Grid) {
+        arrangeGridHeights(tree, arena, idx, innerY, innerH);
+        return;
+    }
     u32 flowCount = countFlowChildren(tree, idx);
     if (flowCount == 0) {
         n.contentH = n.style.pad.vert();

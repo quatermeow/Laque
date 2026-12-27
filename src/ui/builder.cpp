@@ -1,4 +1,6 @@
 #include "ui/internal.h"
+#include <cstdarg>
+#include <cstdio>
 
 namespace laque {
 
@@ -126,6 +128,34 @@ Response Context::col(const Style& style, const Fn& children) {
     return col(kNoId, style, children);
 }
 
+Response Context::gridBox(Id id, const Style& style, Span<const GridTrack> cols, Span<const GridTrack> rows, const Fn& children) {
+    Style s = style;
+    s.layout = LayoutMode::Grid;
+    if (cols.count > 0 && cols.ptr) {
+        u8 n = cols.count > 255 ? 255 : static_cast<u8>(cols.count);
+        GridTrack* cp = m_impl->arena.allocArray<GridTrack>(n);
+        for (u8 i = 0; i < n; ++i) cp[i] = cols.ptr[i];
+        s.colTracks = cp;
+        s.colTrackCount = n;
+    }
+    if (rows.count > 0 && rows.ptr) {
+        u8 n = rows.count > 255 ? 255 : static_cast<u8>(rows.count);
+        GridTrack* rp = m_impl->arena.allocArray<GridTrack>(n);
+        for (u8 i = 0; i < n; ++i) rp[i] = rows.ptr[i];
+        s.rowTracks = rp;
+        s.rowTrackCount = n;
+    }
+    return box(id, s, children);
+}
+
+Response Context::gridBox(Str key, const Style& style, Span<const GridTrack> cols, Span<const GridTrack> rows, const Fn& children) {
+    return gridBox(makeId(key), style, cols, rows, children);
+}
+
+Response Context::gridBox(const Style& style, Span<const GridTrack> cols, Span<const GridTrack> rows, const Fn& children) {
+    return gridBox(kNoId, style, cols, rows, children);
+}
+
 Response Context::scroll(Id id, const Style& style, const Fn& children) {
     Style s = style;
     s.scrollY = true;
@@ -180,7 +210,7 @@ void Context::virtualList(Id id, i32 count, f32 itemH, const Style& style, const
         return;
     }
     ScrollState ss = scrollState(id);
-    f32 viewH = ss.viewH > 1.0f ? ss.viewH : m_impl->viewH;
+    f32 viewH = ss.viewH > 1.0f ? ss.viewH : (style.h.kind == SizeKind::Px && style.h.value > 1.0f ? style.h.value : m_impl->viewH);
     f32 gap = style.rGap >= 0.0f ? style.rGap : style.gap;
     f32 stride = itemH + gap;
     i32 first = static_cast<i32>(ss.y / stride) - 2;
@@ -212,6 +242,60 @@ void Context::virtualList(Id id, i32 count, f32 itemH, const Style& style, const
 
 void Context::virtualList(Str key, i32 count, f32 itemH, const Style& style, const std::function<void(i32)>& rowFn) {
     virtualList(makeId(key), count, itemH, style, rowFn);
+}
+
+void Context::virtualListVar(Id id, i32 count, f32 estItemH, const Style& style,
+    const std::function<f32(i32)>& heightFn, const std::function<void(i32)>& rowFn) {
+    if (count <= 0 || !rowFn) {
+        scroll(id, style, {});
+        return;
+    }
+    ScrollState ss = scrollState(id);
+    f32 viewH = ss.viewH > 1.0f ? ss.viewH : (style.h.kind == SizeKind::Px && style.h.value > 1.0f ? style.h.value : m_impl->viewH);
+    f32 gap = style.rGap >= 0.0f ? style.rGap : style.gap;
+    f32 y = 0.0f;
+    f32 topPad = 0.0f;
+    f32 botPad = 0.0f;
+    i32 first = count;
+    i32 last = 0;
+    f32 visStart = ss.y - estItemH * 2.0f;
+    f32 visEnd = ss.y + viewH + estItemH * 2.0f;
+    for (i32 i = 0; i < count; ++i) {
+        f32 ih = heightFn ? heightFn(i) : estItemH;
+        if (ih < 1.0f) ih = estItemH > 1.0f ? estItemH : 24.0f;
+        f32 stride = ih + (i + 1 < count ? gap : 0.0f);
+        if (y + stride < visStart) {
+            topPad += stride;
+        } else if (y > visEnd) {
+            botPad += stride;
+        } else {
+            if (i < first) first = i;
+            last = i + 1;
+        }
+        y += stride;
+    }
+    Style s = style;
+    s.dir = Dir::Col;
+    s.scrollY = true;
+    s.clip = true;
+    scroll(id, s, [&] {
+        if (topPad > 0.5f) box(Style{}.wPct(1.0f).height(topPad).fixed());
+        if (first < last) {
+            pushId(id);
+            for (i32 i = first; i < last; ++i) {
+                pushId(i);
+                rowFn(i);
+                popId();
+            }
+            popId();
+        }
+        if (botPad > 0.5f) box(Style{}.wPct(1.0f).height(botPad).fixed());
+    });
+}
+
+void Context::virtualListVar(Str key, i32 count, f32 estItemH, const Style& style,
+    const std::function<f32(i32)>& heightFn, const std::function<void(i32)>& rowFn) {
+    virtualListVar(makeId(key), count, estItemH, style, heightFn, rowFn);
 }
 
 void Context::overlay(u8 layer, Color backdrop, const Fn& children, bool* dismiss) {
@@ -252,6 +336,48 @@ void Context::text(Str value, const TextStyle& style) {
     TextStyle ts = style;
     if (!ts.color.visible()) ts.color = m_impl->theme.text;
     addTextNode(kNoId, value, ts);
+}
+
+void Context::textf(const TextStyle& style, const char* fmt, ...) {
+    if (!fmt) return;
+    char stackBuf[256];
+    va_list args;
+    va_start(args, fmt);
+    va_list copy;
+    va_copy(copy, args);
+    int need = std::vsnprintf(stackBuf, sizeof(stackBuf), fmt, args);
+    va_end(args);
+    if (need < 0) { va_end(copy); return; }
+    if (static_cast<size_t>(need) < sizeof(stackBuf)) {
+        va_end(copy);
+        text(Str(stackBuf, static_cast<size_t>(need)), style);
+        return;
+    }
+    char* dst = static_cast<char*>(m_impl->arena.alloc(static_cast<size_t>(need) + 1, 1));
+    std::vsnprintf(dst, static_cast<size_t>(need) + 1, fmt, copy);
+    va_end(copy);
+    text(Str(dst, static_cast<size_t>(need)), style);
+}
+
+void Context::textf(const char* fmt, ...) {
+    if (!fmt) return;
+    char stackBuf[256];
+    va_list args;
+    va_start(args, fmt);
+    va_list copy;
+    va_copy(copy, args);
+    int need = std::vsnprintf(stackBuf, sizeof(stackBuf), fmt, args);
+    va_end(args);
+    if (need < 0) { va_end(copy); return; }
+    if (static_cast<size_t>(need) < sizeof(stackBuf)) {
+        va_end(copy);
+        text(Str(stackBuf, static_cast<size_t>(need)), TextStyle{});
+        return;
+    }
+    char* dst = static_cast<char*>(m_impl->arena.alloc(static_cast<size_t>(need) + 1, 1));
+    std::vsnprintf(dst, static_cast<size_t>(need) + 1, fmt, copy);
+    va_end(copy);
+    text(Str(dst, static_cast<size_t>(need)), TextStyle{});
 }
 
 void Context::richText(Span<const TextSpan> spans, const TextStyle& style) {

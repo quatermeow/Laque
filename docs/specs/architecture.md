@@ -1,12 +1,11 @@
 <div align="center">
 
-<h1>Architecture &amp; Backends</h1>
+<h1>Architecture</h1>
 
-<p>How frames run, how the 4-pass CSS Flexbox solver works, how pixels are drawn, and how platforms and GPU backends plug into <strong>Laque v0.3</strong>.</p>
+<p>Frame loop, layout solvers, GPU streams, platform abstraction, and backend contracts for <strong>Laque v0.4</strong>.</p>
 
 <p>
-  <a href="../../README.md">← README</a>
-  &nbsp;&nbsp;|&nbsp;&nbsp;
+  <a href="../../README.md">← README</a> &nbsp;·&nbsp;
   <a href="guide.md">Guide</a> &nbsp;·&nbsp;
   <a href="api.md">API</a> &nbsp;·&nbsp;
   <a href="widgets.md">Widgets</a> &nbsp;·&nbsp;
@@ -21,56 +20,66 @@
 
 Every frame runs over a paged linear arena that resets in `O(1)` after submission:
 
-1. **Build:** lexical lambda scopes populate a flat `u32`-indexed node tree. Nodes with `Position::Absolute` and `layer > parent.layer` automatically reparent to the root portal so popovers and menus escape clipping.
-2. **Measure widths (bottom-up):** resolves `fit` widths, `margin`, `min`/`max` clamps, `flexBasis`, `aspectRatio` (`h -> w`), padding, gaps, borders, and text widths via `TextEngine`.
-3. **Arrange widths (top-down):** resolves `order` sorting, `Row`/`RowReverse` line breaking (tagging each node with `wrapLine`), iterative freeze `grow`/`shrink` per line, `margin: auto`, `justifyContent`, `Col` cross-axis alignment (`alignItems` + `alignSelf`), and `Position::Absolute` horizontal anchors (`left`/`right`).
-4. **Measure heights (bottom-up):** measures wrapped text against resolved `rectW`, records `TextMetrics::ascent` as `baseline`, computes line heights for `wrapLine`-grouped `Row` containers (including `Align::Baseline` ascent + descent envelopes), and resolves `aspectRatio` (`w -> h`).
-5. **Arrange heights (top-down):** resolves `Col`/`ColReverse` iterative freeze `grow`/`shrink`, `Col` multi-column wrapping (`alignContent`, `crossGap`, `wrapReverse`), `Row` multi-line `alignContent`/`wrapReverse`/`Baseline`, `margin: auto`, and `Position::Absolute` vertical anchors (`top`/`bottom`).
-6. **Hit-test & state:** walks z-layers top-down against scissor and rounded-rect clips; updates hover, press, focus, drag origin, wheel inertia, caret blink, and easing/spring tracks.
-7. **Emit:** records compact draw streams per layer, honoring active clip, opacity, and 2D transform stacks uniformly across all emitters.
-8. **Submit:** uploads dynamic buffers, runs optional blur/bloom passes, converts `sRGB` colors with the exact piecewise `IEC 61966-2-1` curve into a linear `sRGB` target so hex values match output 1:1, and presents. When nothing is animating or blinking, the host sleeps on OS events.
+1. **Build:** lexical lambda scopes populate a flat `u32`-indexed node tree. `Position::Absolute` nodes with `layer > parent.layer` reparent to the root portal to escape clipping.
+2. **Measure widths (bottom-up):** resolves `fit` widths, `margin`, `min`/`max` clamps, `flexBasis`, `aspectRatio`, padding, gaps, borders, and text widths via `TextEngine`.
+3. **Arrange widths (top-down):** resolves `order` sorting, flex line breaking, iterative freeze `grow`/`shrink`, `margin: auto`, `justifyContent`, cross-axis alignment, CSS Grid column tracks, and `Position::Absolute` horizontal anchors.
+4. **Measure heights (bottom-up):** measures wrapped text against resolved `rectW`, records `ascent` as `baseline`, computes line heights and Grid row sizes, and resolves `aspectRatio`.
+5. **Arrange heights (top-down):** resolves vertical `grow`/`shrink`, multi-column wrapping, `alignContent`, `wrapReverse`, `margin: auto`, Grid row placement, and vertical anchors.
+6. **Hit-test & state:** walks z-layers top-down against scissor and rounded-rect clips; skips `Display::None`, `Visibility::Hidden`, and `PointerEvents::None`; updates hover, press, focus, drag origin, scrollbar drags, wheel inertia, caret blink, and spring tracks.
+7. **Emit:** records draw streams per layer, clamping `Position::Sticky` nodes in a second pass above scrolled siblings, honoring clip, opacity, blend mode, and 2D transform stacks uniformly.
+8. **Submit:** uploads dynamic buffers, runs optional blur/bloom passes, converts `sRGB` colors with the exact piecewise `IEC 61966-2-1` curve, and presents. When idle, the host sleeps on OS events.
 
-All temporary layout arrays (`flow`, `sizes`, `frozen`, `lines`, span join buffers) use small fixed stack buffers with fallback to the per-frame `Arena` — zero heap allocations during frame layout.
+Temporary layout arrays use small fixed stack buffers with fallback to the per-frame `Arena`, keeping layout free of hot-frame heap allocations.
 
 ## GPU Streams
 
-- **`QuadInst` (SDF shader):** rounded rects with 4 independent radii, per-side borders, linear/radial gradients, Gaussian outer/inset shadows, rim highlights, rounded clipping, 2D affine transforms (`rotRad`, `scaleX`, `scaleY`), textured/backdrop sampling, emissive bloom output, and subtle dithering.
-- **`GlyphInst`:** lightweight per-glyph quad referencing the shelf-packed atlas with theme-aware gamma tuning and optional emissive bloom output.
-- **`TriVert`:** anti-aliased triangles with per-corner rounded SDF clipping (`clipRad`) and emissive bloom output for built-in vector icons, immediate primitives, `sparkline`, and `laque::Path`.
-- **`ShaderCall`:** custom compiled HLSL or GLSL 330 pixel shader surfaces masked inside rounded SDF bounds with `time`, `resolution`, `dpi`, `mouse`, and four `float4` parameter vectors.
+- **`QuadInst`:** analytical SDF rounded rects with per-corner radii, squircle superellipse curvature (`cornerSmooth`), per-side borders, linear/radial gradients, Gaussian outer/inset shadows, rim highlights, rounded clipping, 2D affine transforms, textures, backdrop blur sampling, emissive bloom, and dithering.
+- **`GlyphInst`:** per-glyph quads referencing the shelf-packed atlas with theme-aware gamma tuning and optional emissive bloom output.
+- **`TriVert`:** anti-aliased triangles with per-corner rounded SDF clipping and emissive bloom output for vector icons, immediate primitives, `sparkline`, and `Path`.
+- **`ShaderCall`:** custom HLSL or GLSL 330 pixel shaders masked inside rounded SDF bounds with `time`, `resolution`, `dpi`, `mouse`, and four `float4` parameter vectors.
 
-When a visible node sets `blur > 0`, the renderer copies the scene into an `sRGB`-sampled texture and builds a five-level half-float Dual-Kawase pyramid with Karis-weighted downsampling and tent upsampling. Each blurred node blends adjacent mip levels for its continuous radius, applying optional Rec.709 vibrancy and luminance-scaled IGN dithering. When `BloomConfig::enabled` is set, emissive geometry writes into a second half-float render target for soft-knee thresholding, progressive multi-level upsampling, and additive composition. Frames without blur or bloom pay zero post-process cost.
+When a visible node enables `blur > 0`, the renderer builds a five-level half-float Dual-Kawase pyramid with Karis-weighted downsampling and tent upsampling. When `BloomConfig::enabled` is set, emissive geometry writes to a second half-float render target for soft-knee thresholding, upsampling, and additive composition. Frames without blur or bloom pay zero post-process cost.
 
-## Shared Render Core (`src/render/core/`)
+## Shared Render Core
 
-Common rendering math lives once under `src/render/core/` and is shared across all five backends:
+Common rendering math lives once under `src/render/core/`:
 
-- **`plan.{h,cpp}`:** `computeBlurPlan(radius)`, `resolveLayerOpacities(list, out)` (`CmdKind::PushLayer`/`PopLayer` alpha table), `srgbToLin`/`linToSrgb`, `unpackRgba`, `scalePackedAlpha`, `quadBoundsPad`, and `gradeGlassCpu`.
-- **`dialect.{h,cpp}`:** `ShaderDialect` adapters (`Hlsl5`, `Hlsl3`, `Glsl330`) emitting unified `sRGB`, `ignNoise`, and `gradeGlass` shader helpers.
+- **`plan.{h,cpp}`:** `computeBlurPlan`, `resolveLayerOpacities`, `srgbToLin`/`linToSrgb`, `unpackRgba`, `scalePackedAlpha`, `quadBoundsPad`, and `gradeGlassCpu`.
+- **`dialect.{h,cpp}`:** `ShaderDialect` adapters (`Hlsl5`, `Hlsl3`, `Glsl330`) emitting unified `sRGB`, `ignNoise`, and `gradeGlass` helpers.
 
-## Platform Layer (`src/platform/`)
+## Subsystems
 
-Public headers never include OS or GPU headers. `PlatformKind` (`Windows`, `Linux`, `MacOS`, `Headless`), `currentPlatform()`, `platformName()`, and `isBackendSupported(Backend)` expose runtime capabilities:
+- **Shortcuts & event ring (`src/ui/shortcuts.cpp`, `src/ui/state.cpp`):** `ShortcutMap` evaluates active scopes (`Focused` > `Panel` > `Window` > `Global`), consumes matched keys once per frame, suppresses bare chords during text input, and records input actions in a bounded 128-entry ring buffer.
+- **Accessibility (`src/ui/a11y.cpp`, `src/platform/win32/a11y.cpp`):** opt-in `A11yNode` trees backed by stable `std::deque<std::string>` storage synchronized to Win32 MSAA `IAccessible` on `WM_GETOBJECT`.
+- **Multi-window hosting (`src/ui/app.cpp`):** each secondary window owns an isolated `Platform`, `Renderer`, `TextEngine`, and `Context`, inherits the primary window theme, and guards `PostQuitMessage(0)` behind `WindowDesc::primary` so closing child windows never terminates the app.
 
-- **Windows (`src/platform/win32/`):** native Win32 windowing with per-monitor DPI v2, frameless DWM snap/resize/dark titlebar, DirectComposition overlay toggle, always-on-top, click-through, window opacity, monitor work-area queries, clipboard, `WM_DROPFILES`, native IME composition and candidate positioning, `IFileOpenDialog` folder picker, file open/save dialogs, URL launch, file-manager reveal, full global key polling, and external-host `embed.h` integration.
-- **Linux (`src/platform/linux/`):** zero-SDK dynamic X11 backend loaded from `libX11.so.6` via `dlopen` with `poll()` idle sleep, monotonic `clock_gettime`, resize/focus/keyboard/mouse/wheel events, DPI detection, cursors, minimize/maximize, and title/position control.
-- **Headless (`src/platform/null/`):** steady-clock null platform and link-safe `embed.h` fallbacks for non-Windows targets and automated headless runs.
+## Platforms (`src/platform/`)
 
-## GPU Backends (`include/backend.h`, `include/embed.h`)
+Public headers never include OS or GPU headers.
 
-Select a backend at startup via `AppConfig::backend` (`Backend::Auto`, `D3D11`, `D3D12`, `D3D9`, `OpenGL`, `Vulkan`, `Null`) and query the resolved backend with `App::activeBackend()` / `backendName(Backend)`. In `Auto` mode on Windows, Laque probes `D3D11 -> OpenGL -> D3D12 -> D3D9 -> Vulkan -> Null`.
+- **Windows (`src/platform/win32/`):** Win32 windowing with per-monitor DPI v2, frameless DWM snap/resize/dark titlebar, DirectComposition overlay toggle, multi-window lifecycle, on-demand MSAA `IAccessible` provider, always-on-top, click-through, opacity, work-area metrics, clipboard, `WM_DROPFILES`, IME composition, `IFileOpenDialog` folder picker, file dialogs, URL launch, reveal-in-folder, global key polling, and `embed.h`.
+- **Linux (`src/platform/linux/`, `src/render/gl/linux.cpp`):** zero-SDK dynamic X11 backend loaded from `libX11.so.6` via `dlopen` with `poll()` idle sleep, monotonic `clock_gettime`, `CLIPBOARD`/`UTF8_STRING` selection handling, resize/focus/input events, DPI detection, cursors, minimize/maximize, and title/position control, paired with a zero-SDK dynamic GLX OpenGL 3.3 Core renderer (`libGL.so.1`) supporting SDF quads, gradients, shadows, glyph atlas, rounded-clip triangles, textures, linear `GL_FRAMEBUFFER_SRGB`, and GLSL 330 FX shaders (`TextEngine` currently uses the `Null` fallback on Linux).
+- **Headless (`src/platform/null/`):** steady-clock null platform and link-safe `embed.h` fallbacks.
 
-- **`src/render/d3d11/` (flagship):** DirectComposition transparency, offscreen HDR `R16G16B16A16_FLOAT` `PushLayer`/`PopLayer` group opacity compositing, external embed mode (`createD3D11ExternalRenderer`), five-level half-float Dual-Kawase backdrop blur, selective MRT HDR bloom, WIC/RGBA & in-memory textures, custom HLSL `ps_5_0` pixel shaders with `gScene`/`gBlur`/`gImage` slots, and WIC PNG capture.
-- **`src/render/d3d12/`:** flip-discard swapchain, root signature, PSO, SRV heap, dynamic upload buffers, fence synchronization, custom HLSL `ps_5_0` shaders, backdrop blur, WIC/RGBA textures, linear `sRGB` SDF quads, glyph atlas, rounded-clip triangles, shadows, and PNG capture.
-- **`src/render/d3d9/`:** Shader Model 3.0 HLSL (`ps_3_0`) compiled dynamically, custom and built-in FX shaders, backdrop blur via `StretchRect`, WIC/RGBA textures, `D3DRS_SRGBWRITEENABLE` linear blending, SDF quads, glyph atlas, rounded-clip triangles, shadows, and PNG capture.
-- **`src/render/gl/`:** OpenGL 3.3 Core via dynamic WGL loading (`GL_FRAMEBUFFER_SRGB`), native GLSL 330 FX shaders (`createShaderGlsl` + `createShaderBuiltin`), FBO backdrop blur, SDF quads with 2D affine transforms, glyph atlas, rounded-clip triangles, shadows, textures, and `glReadPixels` PNG capture.
-- **`src/render/vulkan/`:** zero-SDK Vulkan 1.x loaded dynamically from `vulkan-1.dll` with a real `VkInstance` / `VkWin32SurfaceKHR` / `VkDevice` / `VkSwapchainKHR` / command buffer / fence pipeline and linear-`sRGB` staging rasterizer supporting SDF quads, gradients, shadows, blur, textures, glyphs, triangles, and all built-in `ShaderPack` effects without `shaderc`/`glslang`.
-- **`src/render/null/`:** headless no-op renderer for automated layout and state testing.
+## GPU Backends
+
+Select a backend via `AppConfig::backend` (`Auto`, `D3D11`, `D3D12`, `D3D9`, `OpenGL`, `Vulkan`, `Null`). On Windows, `Auto` probes `D3D11 -> OpenGL -> D3D12 -> D3D9 -> Vulkan -> Null`.
+
+- **`D3D11` (flagship):** DirectComposition transparency, offscreen HDR `R16G16B16A16_FLOAT` `PushLayer`/`PopLayer` compositing with hardware blend modes (`Additive`, `Screen`, `Multiply`) and `Overlay` shader pass, Dual-Kawase blur, MRT HDR bloom, squircle SDF, WIC/RGBA textures, custom HLSL `ps_5_0` shaders, external embed mode, and PNG capture.
+- **`D3D12`:** flip-discard swapchain, root signature, PSO, SRV heap, dynamic upload buffers, fence sync, custom HLSL `ps_5_0` shaders, blur, textures, and PNG capture.
+- **`D3D9`:** Shader Model 3.0 HLSL (`ps_3_0`), custom/built-in FX shaders, `StretchRect` blur, `D3DRS_SRGBWRITEENABLE` linear blending, textures, and PNG capture.
+- **`OpenGL`:** OpenGL 3.3 Core via dynamic WGL (`GL_FRAMEBUFFER_SRGB`), native GLSL 330 FX shaders, FBO blur, 2D affine SDF quads, textures, and `glReadPixels` PNG capture.
+- **`Vulkan`:** zero-SDK Vulkan 1.x loaded from `vulkan-1.dll` with `VkInstance` / `VkWin32SurfaceKHR` / `VkDevice` / `VkSwapchainKHR` and linear-`sRGB` staging rasterizer including squircle SDF, blur, textures, and all built-in `ShaderPack` effects.
+- **`Null`:** headless no-op renderer for automated testing.
 
 ## Porting Contract
 
-To port Laque to another platform or graphics API, implement three small interfaces in `include/backend.h`:
+To port Laque to another platform or graphics API, implement three interfaces in `include/backend.h`:
 
-- **`Platform`:** window lifecycle, DPI scale, normalized `Event` polling/waiting (`waitEvents` for idle sleep), cursor, clipboard, screen/work-area metrics, window flags, optional file/folder dialogs, URL/reveal helpers, and frameless hit-testing.
-- **`Renderer`:** glyph atlas upload, optional textures and custom pixel shaders, dynamic buffers for `QuadInst` / `GlyphInst` / `TriVert`, premultiplied linear `sRGB` blending, ascending layer execution, and optional PNG snapshot capture.
-- **`TextEngine`:** single-line and wrapped measurement (including `capHeight` and `ascent`), glyph rasterization into the shared atlas, runtime font loading, and font fallback.
+- **`Platform`:** window lifecycle, DPI scale, `Event` polling and `waitEvents` idle sleep, cursor, clipboard, screen/work-area metrics, optional dialogs, accessibility bridge, URL/reveal helpers, and frameless hit-testing.
+- **`Renderer`:** glyph atlas upload, optional textures and custom pixel shaders, dynamic `QuadInst`/`GlyphInst`/`TriVert` buffers, premultiplied linear `sRGB` blending, ascending layer execution, and optional PNG snapshot capture.
+- **`TextEngine`:** single-line and wrapped measurement (including `capHeight` and `ascent`), atlas rasterization, runtime font loading, and font fallback.
+
+---
+
+<p align="center"><a href="widgets.md">← Widgets &amp; Tools</a> &nbsp;·&nbsp; <a href="../../README.md">README</a></p>

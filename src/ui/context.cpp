@@ -9,13 +9,11 @@ Context::Context(Platform& platform, Renderer& renderer, TextEngine& text)
     m_impl->platform = &platform;
     m_impl->renderer = &renderer;
     m_impl->text = &text;
-    m_impl->nodeStorage = static_cast<LayoutNode*>(std::malloc(sizeof(LayoutNode) * kMaxNodes));
-    if (!m_impl->nodeStorage) std::abort();
 }
 
 Context::~Context() {
     if (m_impl) {
-        std::free(m_impl->nodeStorage);
+        m_impl->tree.release();
         delete m_impl;
         m_impl = nullptr;
     }
@@ -39,7 +37,7 @@ void Context::beginFrame(f32 width, f32 height, f32 dpiScale, f32 dt) {
     c.fpsSmooth = lerpf(c.fpsSmooth, instFps, 0.08f);
 
     c.arena.reset();
-    c.tree.reset(c.nodeStorage, kMaxNodes);
+    c.tree.reset();
     c.idStack.clear();
     c.layerStack.clear();
     c.layerStack.push_back(0);
@@ -52,6 +50,16 @@ void Context::beginFrame(f32 width, f32 height, f32 dpiScale, f32 dt) {
     c.customDraws.clear();
     c.prevHits.swap(c.hits);
     c.hits.clear();
+    if (c.inspectEnabled) {
+        c.prevDebugNodes.swap(c.debugNodes);
+        c.debugNodes.clear();
+    } else if (!c.prevDebugNodes.empty() || !c.debugNodes.empty()) {
+        c.prevDebugNodes.clear();
+        c.debugNodes.clear();
+    }
+    c.a11yFrame.clear();
+    c.a11yNames.clear();
+    c.a11yValues.clear();
 
     for (u8 i = 0; i < kMaxLayers; ++i) {
         c.buckets[i].clear();
@@ -101,15 +109,30 @@ void Context::endFrame() {
             ws.contentH = n.contentH;
             ws.viewW = n.rectW - n.style.border.l - n.style.border.r;
             ws.viewH = n.rectH - n.style.border.t - n.style.border.b;
+            ws.scrollParent = kNoId;
+            for (u32 p = n.parent; p != kInvalidIndex; p = c.tree.get(p).parent) {
+                const LayoutNode& pn = c.tree.get(p);
+                if (pn.id != kNoId && (pn.style.scrollX || pn.style.scrollY)) {
+                    ws.scrollParent = pn.id;
+                    break;
+                }
+            }
             f32 maxSX = ws.contentW > ws.viewW ? ws.contentW - ws.viewW : 0.0f;
             f32 maxSY = ws.contentH > ws.viewH ? ws.contentH - ws.viewH : 0.0f;
             ws.sx = clampf(ws.sx, 0.0f, maxSX);
             ws.sy = clampf(ws.sy, 0.0f, maxSY);
             ws.lastFrame = c.frame;
+            if (c.inspectEnabled) {
+                DebugNodeInfo di{};
+                di.id = n.id; di.rect = ws.rect; di.pad = n.style.pad;
+                di.margin = n.style.margin; di.border = n.style.border;
+                di.layer = n.layer; di.layout = n.style.layout; di.pos = n.style.pos;
+                c.debugNodes.push_back(di);
+            }
         }
 
         Rect fullClip = { 0.0f, 0.0f, c.viewW, c.viewH };
-        c.emitTree(c.tree.root, fullClip, Vec4{}, 1.0f);
+        c.emitTree(c.tree.root, fullClip, Vec4{}, 1.0f, fullClip, fullClip, false);
     }
 
     if (c.activeDragId != kNoId && c.mouseDownState[0]) {
@@ -123,6 +146,13 @@ void Context::endFrame() {
     }
 
     if (c.platform) c.platform->setCursor(c.activeCursor);
+    if (!c.clipStack.empty()) { logEvent("Stack warning: unclosed pushClip"); c.clipStack.clear(); }
+    if (!c.opacityStack.empty()) { logEvent("Stack warning: unclosed pushOpacity"); c.opacityStack.clear(); }
+    if (!c.disabledStack.empty()) { logEvent("Stack warning: unclosed pushDisabled"); c.disabledStack.clear(); }
+    if (!c.transformStack.empty()) { logEvent("Stack warning: unclosed pushTransform"); c.transformStack.clear(); }
+    if (!c.idStack.empty()) { logEvent("Stack warning: unclosed pushId"); c.idStack.clear(); }
+    if (c.layerStack.size() > 1) { logEvent("Stack warning: unclosed beginNode"); c.layerStack.resize(1); }
+    finalizeAccessibility(c);
     finalizeDragDrop(c);
     c.flushBuckets();
 
@@ -303,124 +333,60 @@ void Context::setScrollX(Id id, f32 x) {
     m_impl->redrawRequested = true;
 }
 
-void Context::setCursor(Cursor c) { m_impl->activeCursor = c; }
-void Context::setPlatform(Platform* p) { m_impl->platform = p; }
-
-bool Context::hasClipboardText() const {
-    return m_impl->platform ? m_impl->platform->hasClipboardText() : false;
+void Context::scrollIntoView(Id id, f32 padding) {
+    WidgetState* item = m_impl->states.find(id);
+    if (!item || item->scrollParent == kNoId) return;
+    WidgetState* sc = m_impl->states.find(item->scrollParent);
+    if (!sc) return;
+    if (sc->scrollY && sc->contentH > sc->viewH) {
+        f32 maxY = sc->contentH - sc->viewH;
+        f32 relTop = item->rect.y - sc->rect.y + sc->sy;
+        f32 relBot = item->rect.bottom() - sc->rect.y + sc->sy;
+        if (relTop - padding < sc->sy) sc->sy = clampf(relTop - padding, 0.0f, maxY);
+        else if (relBot + padding > sc->sy + sc->viewH) sc->sy = clampf(relBot + padding - sc->viewH, 0.0f, maxY);
+        sc->velY = 0.0f;
+        m_impl->redrawRequested = true;
+    }
+    if (sc->scrollX && sc->contentW > sc->viewW) {
+        f32 maxX = sc->contentW - sc->viewW;
+        f32 relL = item->rect.x - sc->rect.x + sc->sx;
+        f32 relR = item->rect.right() - sc->rect.x + sc->sx;
+        if (relL - padding < sc->sx) sc->sx = clampf(relL - padding, 0.0f, maxX);
+        else if (relR + padding > sc->sx + sc->viewW) sc->sx = clampf(relR + padding - sc->viewW, 0.0f, maxX);
+        sc->velX = 0.0f;
+        m_impl->redrawRequested = true;
+    }
 }
 
-Str Context::clipboard() const {
-    if (!m_impl->platform) return {};
-    return m_impl->platform->clipboard();
+void Context::setInspectorEnabled(bool enabled) {
+    m_impl->inspectEnabled = enabled;
+    if (!enabled) {
+        m_impl->debugNodes.clear();
+        m_impl->prevDebugNodes.clear();
+    }
 }
 
-void Context::setClipboard(Str text) {
-    if (m_impl->platform) m_impl->platform->setClipboard(text);
+bool Context::inspectorEnabled() const {
+    return m_impl->inspectEnabled;
 }
 
-Span<const Str> Context::droppedFiles() const {
-    return m_impl->platform ? m_impl->platform->droppedFiles() : Span<const Str>{};
-}
-
-void Context::clearDroppedFiles() {
-    if (m_impl->platform) m_impl->platform->clearDroppedFiles();
-}
-
-Str Context::imeText() const {
-    return m_impl->platform ? m_impl->platform->imeText() : Str{};
-}
-
-u32 Context::imeCursor() const {
-    return m_impl->platform ? m_impl->platform->imeCursor() : 0;
-}
-
-void Context::setImeRect(Rect r) {
-    if (m_impl->platform) m_impl->platform->setImeRect(r);
-}
-
-Str Context::openFileDialog(Str title, Str filter) {
-    return m_impl->platform ? m_impl->platform->openFileDialog(title, filter) : Str{};
-}
-
-Str Context::saveFileDialog(Str title, Str defaultName, Str filter) {
-    return m_impl->platform ? m_impl->platform->saveFileDialog(title, defaultName, filter) : Str{};
-}
-
-Str Context::pickFolderDialog(Str title) {
-    return m_impl->platform ? m_impl->platform->pickFolderDialog(title) : Str{};
-}
-
-bool Context::openUrl(Str url) {
-    return m_impl->platform ? m_impl->platform->openUrl(url) : false;
-}
-
-bool Context::revealPath(Str path) {
-    return m_impl->platform ? m_impl->platform->revealPath(path) : false;
-}
-
-void Context::setWindowTitle(Str title) {
-    if (m_impl->platform) m_impl->platform->setTitle(title);
-}
-
-void Context::setAlwaysOnTop(bool top) {
-    if (m_impl->platform) m_impl->platform->setAlwaysOnTop(top);
-}
-
-void Context::setClickThrough(bool enabled) {
-    if (m_impl->platform) m_impl->platform->setClickThrough(enabled);
-}
-
-void Context::setWindowOpacity(f32 opacity) {
-    if (m_impl->platform) m_impl->platform->setWindowOpacity(opacity);
-}
-
-void Context::setWindowPos(i32 x, i32 y) {
-    if (m_impl->platform) m_impl->platform->setWindowPos(x, y);
-}
-
-Vec2 Context::windowPos() const {
-    return m_impl->platform ? m_impl->platform->windowPos() : Vec2{};
-}
-
-Vec2 Context::screenSize() const {
-    return m_impl->platform ? m_impl->platform->screenSize() : viewport();
-}
-
-Rect Context::workArea() const {
-    return m_impl->platform ? m_impl->platform->workArea() : Rect{ 0.0f, 0.0f, m_impl->viewW, m_impl->viewH };
-}
-
-void Context::minimizeWindow() {
-    if (m_impl->platform) m_impl->platform->minimize();
-}
-
-void Context::toggleMaximizeWindow() {
-    if (m_impl->platform) m_impl->platform->toggleMaximize();
-}
-
-bool Context::isWindowMaximized() const {
-    return m_impl->platform ? m_impl->platform->isMaximized() : false;
-}
-
-bool Context::isWindowMinimized() const {
-    return m_impl->platform ? m_impl->platform->isMinimized() : false;
-}
-
-bool Context::isWindowFocused() const {
-    return m_impl->platform ? m_impl->platform->isFocused() : true;
-}
-
-void Context::focusWindow() {
-    if (m_impl->platform) m_impl->platform->focusWindow();
-}
-
-void Context::setMinWindowSize(i32 w, i32 h) {
-    if (m_impl->platform) m_impl->platform->setMinSize(w, h);
-}
-
-void Context::requestClose() {
-    if (m_impl->platform) m_impl->platform->requestClose();
+bool Context::inspectPoint(Vec2 pt, DebugNodeInfo& out) const {
+    if (!m_impl->inspectEnabled) return false;
+    const auto& list = m_impl->prevDebugNodes;
+    bool found = false;
+    i32 bestLayer = -1;
+    f32 bestArea = 1e30f;
+    for (const DebugNodeInfo& di : list) {
+        if (!di.rect.contains(pt)) continue;
+        f32 area = di.rect.w * di.rect.h;
+        if (di.layer > bestLayer || (di.layer == bestLayer && area <= bestArea)) {
+            bestLayer = di.layer;
+            bestArea = area;
+            out = di;
+            found = true;
+        }
+    }
+    return found;
 }
 
 TextEngine& Context::textEngine() { return *m_impl->text; }

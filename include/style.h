@@ -3,6 +3,8 @@
 #include "draw.h"
 #include "effects.h"
 #include "geom.h"
+#include "grid.h"
+#include "text.h"
 
 namespace laque {
 
@@ -58,6 +60,22 @@ enum class AlignContent : u8 {
 enum class Position : u8 {
     Flow,
     Absolute,
+    Sticky,
+};
+
+enum class Display : u8 {
+    Auto,
+    None,
+};
+
+enum class Visibility : u8 {
+    Visible,
+    Hidden,
+};
+
+enum class PointerEvents : u8 {
+    Auto,
+    None,
 };
 
 enum class SizeKind : u8 {
@@ -81,30 +99,6 @@ enum class GradKind : u8 {
     None,
     Linear,
     Radial,
-};
-
-enum class TextFamily : u8 {
-    Sans,
-    Mono,
-};
-
-enum class Weight : u8 {
-    Regular,
-    Medium,
-    SemiBold,
-    Bold,
-};
-
-enum class TextAlign : u8 {
-    Left,
-    Center,
-    Right,
-};
-
-enum class VAlign : u8 {
-    Top,
-    Middle,
-    Bottom,
 };
 
 struct Size {
@@ -216,7 +210,20 @@ struct Gradient {
 
 struct Style {
     Dir dir = Dir::Col;
+    LayoutMode layout = LayoutMode::Flex;
     WrapMode wrap = WrapMode::NoWrap;
+    GridAutoFlow gridFlow = GridAutoFlow::Row;
+    u8 gridCols = 0;
+    u8 gridRows = 0;
+    u8 colSpan = 1;
+    u8 rowSpan = 1;
+    i32 colStart = 0;
+    i32 rowStart = 0;
+    f32 gridMinColW = 0.0f;
+    const GridTrack* colTracks = nullptr;
+    u8 colTrackCount = 0;
+    const GridTrack* rowTracks = nullptr;
+    u8 rowTrackCount = 0;
     Size w = Size::fit();
     Size h = Size::fit();
     f32 minW = 0.0f;
@@ -246,13 +253,29 @@ struct Style {
     bool hasTop = false;
     bool hasRight = false;
     bool hasBottom = false;
+    f32 stickyTop = 0.0f;
+    f32 stickyBottom = 0.0f;
+    f32 stickyLeft = 0.0f;
+    f32 stickyRight = 0.0f;
+    bool hasStickyTop = false;
+    bool hasStickyBottom = false;
+    bool hasStickyLeft = false;
+    bool hasStickyRight = false;
     u8 layer = 0;
     Color bg = Color::transparent();
     Gradient grad = {};
     Radius radius = {};
+    f32 cornerSmooth = 0.0f;
+    BlendMode blend = BlendMode::Normal;
     Border border = {};
+    f32 outlineWidth = 0.0f;
+    f32 outlineOffset = 0.0f;
+    Color outlineColor = Color::transparent();
     Shadow shadow = {};
     Shadow insetShadow = {};
+    Display display = Display::Auto;
+    Visibility visibility = Visibility::Visible;
+    PointerEvents pointer = PointerEvents::Auto;
     f32 blur = 0.0f;
     f32 blurSat = 1.0f;
     f32 blurGrain = 0.012f;
@@ -279,8 +302,22 @@ struct Style {
     bool groupLayer = false;
     Cursor cursor = Cursor::Arrow;
 
-    constexpr Style& row() { dir = Dir::Row; return *this; }
-    constexpr Style& col() { dir = Dir::Col; return *this; }
+    constexpr Style& row() { dir = Dir::Row; layout = LayoutMode::Flex; return *this; }
+    constexpr Style& col() { dir = Dir::Col; layout = LayoutMode::Flex; return *this; }
+    constexpr Style& grid(u8 cols, u8 rows = 0) { layout = LayoutMode::Grid; gridCols = cols; gridRows = rows; align = Align::Stretch; return *this; }
+    constexpr Style& gridAutoFit(f32 minColW) { layout = LayoutMode::Grid; gridMinColW = minColW; align = Align::Stretch; return *this; }
+    constexpr Style& gridAutoFlow(GridAutoFlow f) { gridFlow = f; return *this; }
+    constexpr Style& span(u8 cols, u8 rows = 1) { colSpan = cols > 0 ? cols : 1; rowSpan = rows > 0 ? rows : 1; return *this; }
+    constexpr Style& gridArea(i32 cStart, i32 rStart, u8 cSpan = 1, u8 rSpan = 1) {
+        colStart = cStart; rowStart = rStart; colSpan = cSpan > 0 ? cSpan : 1; rowSpan = rSpan > 0 ? rSpan : 1; return *this;
+    }
+    constexpr Style& stickyTopPx(f32 v = 0.0f) { pos = Position::Sticky; stickyTop = v; hasStickyTop = true; return *this; }
+    constexpr Style& stickyBottomPx(f32 v = 0.0f) { pos = Position::Sticky; stickyBottom = v; hasStickyBottom = true; return *this; }
+    constexpr Style& stickyLeftPx(f32 v = 0.0f) { pos = Position::Sticky; stickyLeft = v; hasStickyLeft = true; return *this; }
+    constexpr Style& stickyRightPx(f32 v = 0.0f) { pos = Position::Sticky; stickyRight = v; hasStickyRight = true; return *this; }
+    constexpr Style& squircle(f32 s = 0.6f) { cornerSmooth = s; return *this; }
+    constexpr Style& smoothCorners(f32 s) { cornerSmooth = s; return *this; }
+    constexpr Style& blendMode(BlendMode m) { blend = m; if (m != BlendMode::Normal) groupLayer = true; return *this; }
     constexpr Style& rowReverse() { dir = Dir::RowReverse; return *this; }
     constexpr Style& colReverse() { dir = Dir::ColReverse; return *this; }
     constexpr Style& flexDir(Dir d) { dir = d; return *this; }
@@ -381,6 +418,17 @@ struct Style {
     constexpr Style& pill() { radius = Radius::pill(); return *this; }
     constexpr Style& bdr(f32 wt, Color c) { border = Border::all(wt, c); return *this; }
     constexpr Style& bdr(Border b) { border = b; return *this; }
+    constexpr Style& outline(f32 wt, Color c, f32 offset = 0.0f) {
+        outlineWidth = wt; outlineColor = c; outlineOffset = offset; return *this;
+    }
+    constexpr Style& focusRing(Color c, f32 wt = 2.0f, f32 offset = 2.0f) {
+        return outline(wt, c, offset);
+    }
+    constexpr Style& displayNone(bool v = true) { display = v ? Display::None : Display::Auto; return *this; }
+    constexpr Style& hidden(bool v = true) { visibility = v ? Visibility::Hidden : Visibility::Visible; return *this; }
+    constexpr Style& setVisibility(Visibility v) { visibility = v; return *this; }
+    constexpr Style& pointerEvents(PointerEvents p) { pointer = p; return *this; }
+    constexpr Style& noPointer() { pointer = PointerEvents::None; return *this; }
     constexpr Style& shd(Shadow s) { shadow = s; return *this; }
     constexpr Style& rim(Color c) { insetShadow = Shadow::inset(0.0f, 1.0f, 0.0f, 0.0f, c); return *this; }
     constexpr Style& glassBlur(f32 r, f32 sat = 1.15f, f32 grain = 0.012f) {
@@ -417,43 +465,6 @@ struct Style {
     constexpr Style& clickable(Cursor c = Cursor::Hand) { interactive = true; cursor = c; return *this; }
     constexpr Style& canFocus(bool v = true) { focusable = v; return *this; }
     constexpr Style& dragCaption() { caption = true; return *this; }
-};
-
-struct TextStyle {
-    TextFamily family = TextFamily::Sans;
-    f32 size = 13.0f;
-    Weight weight = Weight::Regular;
-    Color color = Color::white();
-    TextAlign align = TextAlign::Left;
-    f32 lineHeight = 1.38f;
-    f32 tracking = 0.0f;
-    f32 emissive = 0.0f;
-    bool wrap = false;
-    bool ellipsis = false;
-    bool italic = false;
-    bool underline = false;
-    bool strikethrough = false;
-
-    constexpr TextStyle& mono() { family = TextFamily::Mono; return *this; }
-    constexpr TextStyle& sz(f32 v) { size = v; return *this; }
-    constexpr TextStyle& wt(Weight w) { weight = w; return *this; }
-    constexpr TextStyle& col(Color c) { color = c; return *this; }
-    constexpr TextStyle& mid() { align = TextAlign::Center; return *this; }
-    constexpr TextStyle& right() { align = TextAlign::Right; return *this; }
-    constexpr TextStyle& track(f32 t) { tracking = t; return *this; }
-    constexpr TextStyle& glow(f32 e) { emissive = e; return *this; }
-    constexpr TextStyle& neonGlow(Color c, f32 e = 0.95f) { color = c; emissive = e; return *this; }
-    constexpr TextStyle& wrapped(bool v = true) { wrap = v; return *this; }
-    constexpr TextStyle& trim(bool v = true) { ellipsis = v; return *this; }
-    constexpr TextStyle& ital(bool v = true) { italic = v; return *this; }
-    constexpr TextStyle& ul(bool v = true) { underline = v; return *this; }
-    constexpr TextStyle& strike(bool v = true) { strikethrough = v; return *this; }
-};
-
-struct TextSpan {
-    Str text = {};
-    Color color = Color::white();
-    Weight weight = Weight::Regular;
 };
 
 }

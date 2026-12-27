@@ -51,6 +51,10 @@ public:
             m_wmState = m_x.internAtom(m_dpy, "_NET_WM_STATE", 0);
             m_wmMaxH = m_x.internAtom(m_dpy, "_NET_WM_STATE_MAXIMIZED_HORZ", 0);
             m_wmMaxV = m_x.internAtom(m_dpy, "_NET_WM_STATE_MAXIMIZED_VERT", 0);
+            m_atomClip = m_x.internAtom(m_dpy, "CLIPBOARD", 0);
+            m_atomUtf8 = m_x.internAtom(m_dpy, "UTF8_STRING", 0);
+            m_atomTargets = m_x.internAtom(m_dpy, "TARGETS", 0);
+            m_atomProp = m_x.internAtom(m_dpy, "LAQUE_CLIP", 0);
             m_x.setWmProtocols(m_dpy, m_win, &m_wmDelete, 1);
         }
         if (m_x.mapWindow) m_x.mapWindow(m_dpy, m_win);
@@ -147,8 +151,40 @@ public:
             m_x.storeName(m_dpy, m_win, s.c_str());
         }
     }
-    Str clipboard() override { return m_clip; }
-    void setClipboard(Str text) override { m_clip.assign(text.data(), text.size()); }
+    bool hasClipboardText() override {
+        if (!m_clip.empty()) return true;
+        if (m_dpy && m_x.getSelectionOwner && m_atomClip) return m_x.getSelectionOwner(m_dpy, m_atomClip) != 0;
+        return false;
+    }
+    Str clipboard() override {
+        if (!m_dpy || !m_win || !m_x.getSelectionOwner || !m_x.convertSelection || !m_x.getWindowProperty || !m_atomClip) {
+            return m_clip;
+        }
+        XID owner = m_x.getSelectionOwner(m_dpy, m_atomClip);
+        if (owner == 0 || owner == m_win) return m_clip;
+        m_clipPending = true;
+        m_x.convertSelection(m_dpy, m_atomClip, m_atomUtf8, m_atomProp, m_win, kCurrentTime);
+        if (m_x.flush) m_x.flush(m_dpy);
+        f64 deadline = monotonicSeconds() + 0.15;
+        while (m_clipPending && monotonicSeconds() < deadline) {
+            if (m_x.pending(m_dpy) > 0) {
+                XEventRaw ev{};
+                m_x.nextEvent(m_dpy, &ev);
+                dispatch(ev);
+            } else if (m_x.connectionNumber) {
+                struct pollfd pfd{}; pfd.fd = m_x.connectionNumber(m_dpy); pfd.events = POLLIN;
+                poll(&pfd, 1, 10);
+            }
+        }
+        return m_clip;
+    }
+    void setClipboard(Str text) override {
+        m_clip.assign(text.data(), text.size());
+        if (m_dpy && m_win && m_x.setSelectionOwner && m_atomClip) {
+            m_x.setSelectionOwner(m_dpy, m_atomClip, m_win, kCurrentTime);
+            if (m_x.flush) m_x.flush(m_dpy);
+        }
+    }
     void setHitTest(HitTestFn, void*) override {}
     void setOverlayVisible(bool) override {}
     void setWindowPos(i32 x, i32 y) override {
@@ -164,6 +200,37 @@ public:
 
 private:
     void dispatch(const XEventRaw& ev) {
+        if (ev.type == kSelectionRequest) {
+            const auto* req = reinterpret_cast<const XSelectionRequestEventRaw*>(&ev);
+            XEventRaw reply{};
+            auto* sel = reinterpret_cast<XSelectionEventRaw*>(&reply);
+            sel->type = kSelectionNotify; sel->requestor = req->requestor;
+            sel->selection = req->selection; sel->target = req->target;
+            sel->property = 0; sel->time = req->time;
+            if (req->target == m_atomTargets && m_x.changeProperty) {
+                XAtom ts[2] = { m_atomTargets, m_atomUtf8 };
+                m_x.changeProperty(m_dpy, req->requestor, req->property, kXA_ATOM, 32, 0, reinterpret_cast<const unsigned char*>(ts), 2);
+                sel->property = req->property;
+            } else if (req->target == m_atomUtf8 && m_x.changeProperty) {
+                m_x.changeProperty(m_dpy, req->requestor, req->property, m_atomUtf8, 8, 0, reinterpret_cast<const unsigned char*>(m_clip.data()), static_cast<int>(m_clip.size()));
+                sel->property = req->property;
+            }
+            if (m_x.sendEvent) m_x.sendEvent(m_dpy, req->requestor, 0, 0, &reply);
+            if (m_x.flush) m_x.flush(m_dpy);
+            return;
+        }
+        if (ev.type == kSelectionNotify) {
+            const auto* sn = reinterpret_cast<const XSelectionEventRaw*>(&ev);
+            m_clipPending = false;
+            if (sn->property != 0 && m_x.getWindowProperty) {
+                XAtom type = 0; int fmt = 0; unsigned long count = 0, after = 0; unsigned char* data = nullptr;
+                if (m_x.getWindowProperty(m_dpy, m_win, sn->property, 0, 65536, 1, 0, &type, &fmt, &count, &after, &data) == 0 && data) {
+                    if (fmt == 8 && count > 0) m_clip.assign(reinterpret_cast<const char*>(data), count);
+                    if (m_x.xFree) m_x.xFree(data);
+                }
+            }
+            return;
+        }
         if (ev.type == kClientMessage) {
             const auto* cm = reinterpret_cast<const XClientMessageEventRaw*>(&ev);
             if (static_cast<XAtom>(cm->l[0]) == m_wmDelete) m_closed = true;
@@ -253,6 +320,11 @@ private:
     XAtom m_wmState = 0;
     XAtom m_wmMaxH = 0;
     XAtom m_wmMaxV = 0;
+    XAtom m_atomClip = 0;
+    XAtom m_atomUtf8 = 0;
+    XAtom m_atomTargets = 0;
+    XAtom m_atomProp = 0;
+    bool m_clipPending = false;
     u32 m_w = 1280;
     u32 m_h = 800;
     i32 m_posX = 0;

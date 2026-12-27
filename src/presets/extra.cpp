@@ -222,4 +222,32 @@ void flowGrid(Context& ui, f32 minColW, f32 gap, i32 count, const std::function<
     });
 }
 
+bool radioGroup(Context& ui, Str key, i32& selected, Span<const Str> items, bool horizontal) {
+    return radioGroup(ui, ui.makeId(key), selected, items, horizontal);
+}
+bool listBox(Context& ui, Str key, i32& selected, Span<const Str> items, f32 height, Str filter) {
+    return listBox(ui, ui.makeId(key), selected, items, height, filter);
+}
+bool collapsingHeader(Context& ui, Str title, bool& open, const Context::Fn& body) {
+    return collapsingHeader(ui, ui.makeId(title), title, open, body);
+}
+bool sliderInt(Context& ui, Str key, i32& value, i32 minV, i32 maxV, f32 width, const SliderStyle& style) {
+    return sliderInt(ui, ui.makeId(key), value, minV, maxV, width, style);
+}
+bool sliderAngle(Context& ui, Str key, f32& deg, f32 minDeg, f32 maxDeg, f32 width) {
+    return sliderAngle(ui, ui.makeId(key), deg, minDeg, maxDeg, width);
+}
+bool sliderVec2(Context& ui, Str key, Vec2& value, f32 minV, f32 maxV) {
+    return sliderVec2(ui, ui.makeId(key), value, minV, maxV);
+}
+bool inputInt(Context& ui, Str key, i32& value, i32 step) {
+    return inputInt(ui, ui.makeId(key), value, step);
+}
+bool inputFloat(Context& ui, Str key, f32& value, f32 step, const char* fmt) {
+    return inputFloat(ui, ui.makeId(key), value, step, fmt);
+}
+bool textLink(Context& ui, Str label) {
+    return textLink(ui, ui.makeId(label), label);
+}
+
 }

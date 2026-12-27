@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/other/laque.png" width="100%" alt="Laque — Forget heavy, complicated UI engines and discover Laque." />
+<img src="docs/other/laque.png" width="100%" alt="Laque" />
 
 <p>
   A simple-to-use, zero-dependency C++20 graphics engine for GPU-rendered UIs.
@@ -8,28 +8,30 @@
 
 <p>
   <img src="https://img.shields.io/badge/C%2B%2B20-4A4D55?style=for-the-badge&logo=cplusplus&logoColor=white" alt="C++20" />
-  <img src="https://img.shields.io/badge/D3D11_%7C_D3D12_%7C_D3D9_%7C_GL_%7C_VK-4A4D55?style=for-the-badge&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSJ3aGl0ZSIgc3Ryb2tlLXdpZHRoPSIyLjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI%2BPHJlY3QgeD0iMiIgeT0iMyIgd2lkdGg9IjIwIiBoZWlnaHQ9IjE0IiByeD0iMiIvPjxwYXRoIGQ9Ik04IDIxaDhNMTIgMTd2NCIvPjwvc3ZnPg%3D%3D" alt="D3D11, D3D12, D3D9, OpenGL, and Vulkan backends" />
+  <img src="https://img.shields.io/badge/D3D11_%7C_D3D12_%7C_D3D9_%7C_GL_%7C_VK-4A4D55?style=for-the-badge&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSJ3aGl0ZSIgc3Ryb2tlLXdpZHRoPSIyLjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI%2BPHJlY3QgeD0iMiIgeT0iMyIgd2lkdGg9IjIwIiBoZWlnaHQ9IjE0IiByeD0iMiIvPjxwYXRoIGQ9Ik04IDIxaDhNMTIgMTd2NCIvPjwvc3ZnPg%3D%3D" alt="Graphics backends" />
   <img src="https://img.shields.io/badge/Zero_Dependencies-4A4D55?style=for-the-badge&logo=lightning&logoColor=white" alt="Zero Dependencies" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/MIT-4A4D55?style=for-the-badge&logo=spdx&logoColor=white" alt="MIT License" /></a>
 </p>
 
 <p>
   <a href="#about-laque">About</a> &nbsp;·&nbsp;
-  <a href="#build-anything">Quick Look</a> &nbsp;·&nbsp;
-  <a href="#building-blocks">Building Blocks</a> &nbsp;·&nbsp;
+  <a href="#quick-start">Quick Start</a> &nbsp;·&nbsp;
+  <a href="#features">Features</a> &nbsp;·&nbsp;
   <a href="#integration">Integration</a> &nbsp;·&nbsp;
   <a href="#documentation">Docs</a>
 </p>
 
 </div>
 
+---
+
 ## About Laque
 
 Laque is a graphical UI engine written in pure C++20 with no external libraries. It renders interfaces straight on the GPU using analytical SDF surfaces, Dual-Kawase blur, Bezier paths, and custom shaders across five graphics backends.
 
-A CSS Flexbox layout solver handles sizing and alignment with zero per-frame heap allocations. You can assemble everything from layout and drawing primitives, or pull in the optional widgets, docking, charts, and text editor in `src/presets/`. It covers desktop apps, game editors, launchers, and transparent overlays from the same core.
+CSS Flexbox and Grid layout solvers handle sizing and alignment with zero per-frame heap allocations. You can assemble everything from layout and drawing primitives, or pull in the optional widgets, docking, charts, and text editor in `src/presets/`. It covers desktop apps, game editors, launchers, and transparent overlays from the same core.
 
-## Build Anything
+## Quick Start
 
 ```cpp
 #include <laque.h>
@@ -47,14 +49,14 @@ int main() {
     app.run([&](Context& ui) {
         const auto& t = ui.theme();
         auto card = Style{}.width(360).padAll(24).spaced(14).round(14)
-            .fill(t.surface).bdr(1, t.border)
+            .squircle(0.6f).fill(t.surface).bdr(1, t.border)
             .shd(Shadow::soft(20, 0.45f)).rim(t.rim);
 
         ui.col(Style{}.grow().center().fill(t.bg), [&] {
             ui.col(card, [&] {
                 ui.text("Welcome to Laque",
                     TextStyle{}.sz(20).wt(Weight::SemiBold).col(t.text));
-                ui.text("GPU-rendered Flexbox UI in pure C++20.",
+                ui.text("GPU-rendered Flexbox & Grid UI in pure C++20.",
                     TextStyle{}.sz(13).col(t.muted));
                 toggle(ui, "Live effects", enabled);
                 ButtonStyle btn{ .variant = BtnVariant::Primary };
@@ -66,35 +68,23 @@ int main() {
 }
 ```
 
-## Building Blocks
+## Features
 
-- **Full CSS Flexbox & absolute positioning:** `row`, `col`, `rowReverse`, `colReverse`, `wrapItems`, `wrapReverse`, `justifyContent`, `alignItems` (including `Baseline`), `alignSelf`, `alignContent`, iterative freeze `flexGrow`/`flexShrink` (with scaled shrink and fractional grow), `flexBasis`, `order`, separate `rowGap`/`colGap`, `Margin` with `auto` edges, bidirectional `aspectRatio`, and `Position::Absolute` anchors (`insetAll`, `insetTRBL`, `pinTop`, `pinRight`, `pinBottom`, `pinLeft`) — all solved with zero heap allocations per frame.
-- **Scrolling & virtualization:** `scroll`, `scrollX`, `scrollXY` with dual-axis scrollbars and inertia, `virtualList` (`O(visible)` over 100,000+ rows), `canvas`, `overlay`, and portal layers.
-- **Fluent surfaces, blur & glow:** per-corner radii, per-side borders, linear/radial gradients (`fillV`/`fillH`/`emitGradientRect`), analytical outer/inset shadows, rim highlights, rounded shader clipping, per-quad 2D transforms (`scaled`, `rotate`), full-control `BlurStyle` Dual-Kawase backdrop blur (`radius`, `saturation`, `brightness`, `contrast`, `vibrancy`, `grain`, `tintMix`, `live()`), and universal `GlowStyle` (`Style::glow`, `neonGlow`, `emitGlow`, `emitGlowCircle`).
-- **Composable objects, motion & drag-and-drop:** `include/object.h` (`object`, `transformGizmo`, `objectBoard` with live move/resize/rotate and snap grid), `Motion` + `IconAnim` (`Spin`, `Pulse`, `Bounce`, `Shake`, `Tilt`, `Pop`, `FlipX`, `FlipY`, `Breathe`), transformable `IconPen`, typed drag-and-drop payloads (`beginDragSource`/`acceptDragTarget`) with floating previews, and `embed.h` bring-your-own-device integration.
-- **Shaders, bloom & textures:** custom HLSL (`D3D11`/`D3D12`/`D3D9`) and GLSL 330 (`OpenGL`) `shaderSurface` passes with `gScene`/`gBlur`/`gImage` slots, built-in `ShaderPack` (`Aurora`, `Hologram`, `DotGrid`, `CyberGrid`, `Plasma`, `Spinner`, `LensGlass`) across **all five** backends, selective MRT HDR bloom (`BloomConfig`, `glow`), WIC/RGBA `TextureId` images (`image` with `Fill`/`Cover`/`Contain`), and runtime `.ttf`/`.otf` font loading (`loadFont`, `loadFontFromMemory`).
-- **Multi-backend & cross-platform:** switch between `D3D11` (flagship), `D3D12`, `D3D9`, `OpenGL` (3.3 Core), `Vulkan` (zero-SDK `vulkan-1.dll`), and headless `Null` with `AppConfig::backend` and automatic fallback. Platform layer covers native **Windows** (Win32, DirectWrite, DirectComposition, IME, file/folder dialogs, URL/reveal), zero-SDK **Linux** (dynamic `libX11.so.6` with `poll()` idle sleep), and **Headless** (`Null`) with runtime capability queries (`currentPlatform()`, `platformName()`, `isBackendSupported()`).
-- **Zero-alloc primitives & unified stacks:** `pushClip`/`popClip`/`withClip`, `pushOpacity`/`withOpacity`, `pushTransform`/`withTransform`, `pushDisabled`/`withDisabled`, `emitLine`, `emitLineDashed`, `emitPolyline`, `emitBezier`, `emitQuadBezier`, `emitTriangle`, `emitCircle`, `emitRing`, `emitArc`, `emitTextCentered`, `emitTextInRect`, `TextMetrics::capHeight`, and exact piecewise `IEC 61966-2-1` `sRGB` color fidelity across every backend.
-- **Bezier `Path` engine:** `moveTo`, `lineTo`, `quadTo`, `cubicTo`, ear-clipping concave fills, linear/radial vertex gradients, anti-aliased strokes, rounded `TriVert` clipping, and emissive bloom output.
-- **Color, motion & window control:** linear `sRGB` blending, OKLab color interpolation, HSV helpers, timed easing, spring animation tracks keyed by ID, OS window controls (`setAlwaysOnTop`, `setClickThrough`, `setWindowOpacity`, `screenSize`, `workArea`, `pickFolderDialog`, `openUrl`, `revealPath`), and adaptive event-driven idle sleep.
-- **Optional presets (`src/presets/`):** `DockSpace` (drag-and-drop tab docking, live splitters, `saveLayout`/`loadLayout`), ready-made themes, controls, `modal`, `drawer`, `floatingWindow`, `keybind`, `ToastManager`, sortable virtualized `table`, fuzzy `commandPalette`, Bezier `nodeGraph`, `curveEditor`, `plotLines`, `barChart`, `gauge`, `donutChart`, `rangeSlider`, `knob`, `alert`, `breadcrumbs`, `stepper`, `chip`, `card`/`panel`/`grid` layout helpers, `colorPicker`, and the UTF-8 `TextEditor` — completely decoupled from the core engine.
+- **Layout:** full CSS Flexbox, native CSS Grid (`fr`, `span`, `auto-fit`, `minmax`), `Position::Sticky`, absolute `inset`/pin anchors, dual-axis interactive scrollbars, and `virtualList` over 100k+ rows.
+- **Rendering:** exact `sRGB` analytical SDF quads, squircle corners, gradients, outer/inset shadows, Dual-Kawase blur, MRT HDR bloom, layer blend modes (`Normal`, `Additive`, `Screen`, `Multiply`, `Overlay`), and custom HLSL/GLSL shaders.
+- **Text & vectors:** DirectWrite text with italic/underline/strikethrough, in-memory `.ttf`/`.otf` loading, Bezier `Path` fills/strokes, immediate primitives, vector icons, and OKLab/spring animations.
+- **Platforms & backends:** Windows (Win32, DirectComposition, IME, dialogs, MSAA `IAccessible`), Linux (zero-SDK X11 with clipboard, `poll()` idle sleep, and dynamic GLX OpenGL 3.3 Core renderer), true multi-window hosting, and headless `Null`, across `D3D11`, `D3D12`, `D3D9`, `OpenGL`, `Vulkan`, and `Null`.
+- **Optional presets (`src/presets/`):** themes, controls, floating windows, composable `Object` gizmos, `DockSpace` with cross-window detach, advanced `table`, `treeView`, `tabBar`, `logView`, `inputEx`/`inputMultiline`, `TextFilter`, `commandPalette`, `nodeGraph`, zoomable plots/heatmaps/histograms, 3D `transformGizmo3D`/`viewCube`, `calendar`/`datePicker`/`colorPalette`/`treeSelect`, `colorPicker`, `ShaderPack`, DevTools (`liveInspector`, `metricsWindow`, `styleEditor`, `eventLogWindow`), and UTF-8 `TextEditor`.
+- **Ecosystem & tools:** unified scoped hotkey/shortcut system (`shortcuts.h`) with text-input conflict suppression, opt-in accessibility tree (`a11y.h`), persistent `StateStore` (`state.h`), variable-height `virtualListVar`, CSS `outline`/`textShadow`/`displayNone`/`hidden`/`noPointer`, embed mode (`embed.h`), and thin C ABI (`laquec.h`).
 
 ## Integration
 
-No build-system lock-in — no CMake required. Add `include/` and `src/` to your include paths and compile the `.cpp` files directly with any **C++20** compiler:
+No CMake or package manager required. Add `include/` and `src/` to your include paths and compile the `.cpp` files directly with C++20:
 
-- **Core engine:** `src/core/`, `src/layout/`, `src/ui/`, `src/text/`, `src/platform/` (`win32/`, `linux/`, or `null/`), and `src/render/` (`d3d11/`, `d3d12/`, `d3d9/`, `gl/`, `vulkan/`, or `null/` for headless builds — zero external SDKs).
-- **Optional presets:** add `src/presets/` if you want the built-in themes, controls, menus, plots, and `TextEditor` — omit it for a bare UI constructor.
-
-On Windows (MSVC), link against:
-
-```text
-d3d11.lib d3d12.lib d3d9.lib opengl32.lib dxgi.lib d3dcompiler.lib dcomp.lib
-dwrite.lib dwmapi.lib windowscodecs.lib user32.lib gdi32.lib ole32.lib imm32.lib
-comdlg32.lib shell32.lib
-```
-
-Compile with `/std:c++20 /DUNICODE /D_UNICODE /DNOMINMAX /DWIN32_LEAN_AND_MEAN /Iinclude /Isrc`. On Linux, compile `src/platform/linux/x11.cpp` and `src/platform/null/` with `-std=c++20 -Iinclude -Isrc -ldl`. Public headers under `include/` never expose OS or GPU headers.
+- **Core:** `src/core/`, `src/layout/`, `src/ui/`, `src/text/`, `src/platform/`, `src/render/`, `src/capi/`.
+- **Optional:** add `src/presets/` for ready-made controls, docking, charts, and `TextEditor`.
+- **Windows (MSVC):** `/std:c++20 /DUNICODE /D_UNICODE /DNOMINMAX /DWIN32_LEAN_AND_MEAN`, link `d3d11 d3d12 d3d9 opengl32 dxgi d3dcompiler dcomp dwrite dwmapi windowscodecs user32 gdi32 ole32 oleaut32 oleacc imm32 comdlg32 shell32` (`.lib`).
+- **Linux:** compile `src/platform/linux/x11.cpp`, `src/render/gl/linux.cpp`, and `src/platform/null/` with `-std=c++20 -Iinclude -Isrc -ldl`.
 
 ## Documentation
 
@@ -106,11 +96,11 @@ Compile with `/std:c++20 /DUNICODE /D_UNICODE /DNOMINMAX /DWIN32_LEAN_AND_MEAN /
     </tr>
   </thead>
   <tbody>
-    <tr><td><a href="docs/specs/guide.md">Guide</a></td><td>Setup, full CSS Flexbox cookbook, custom controls, <code>Path</code> recipes, and conventions for AI agents</td></tr>
-    <tr><td><a href="docs/specs/api.md">API</a></td><td>Core headers, <code>Style</code>/<code>effects.h</code>, stacks, emitters, window/OS helpers, <code>Path</code>, and <code>embed.h</code></td></tr>
-    <tr><td><a href="docs/specs/widgets.md">Widgets</a></td><td>Controls, custom <code>ColorPickerStyle</code>, <code>Object</code> &amp; gizmos, floating windows, <code>DockSpace</code>, <code>ShaderPack</code>, and <code>TextEditor</code></td></tr>
-    <tr><td><a href="docs/specs/architecture.md">Architecture</a></td><td>4-pass Flexbox layout, GPU draw streams, backdrop blur, platform layer, and backend porting contract</td></tr>
-    <tr><td><a href="docs/version/v0.3.md">Changelog</a></td><td>Release notes for Laque <code>v0.3</code></td></tr>
+    <tr><td><a href="docs/specs/guide.md">Guide</a></td><td>Setup, Flexbox &amp; Grid cookbook, recipes, and conventions</td></tr>
+    <tr><td><a href="docs/specs/api.md">API</a></td><td>Core headers, <code>Style</code>, <code>Context</code>, <code>laquec.h</code>, and <code>embed.h</code></td></tr>
+    <tr><td><a href="docs/specs/widgets.md">Widgets</a></td><td>Optional controls, <code>Object</code> gizmos, <code>DockSpace</code>, inspector, and <code>TextEditor</code></td></tr>
+    <tr><td><a href="docs/specs/architecture.md">Architecture</a></td><td>Frame loop, layout solvers, GPU streams, platforms, and backends</td></tr>
+    <tr><td><a href="docs/version/v0.4.md">Changelog</a></td><td>Release highlights, changes, and fixes for <code>v0.4</code></td></tr>
   </tbody>
 </table>
 

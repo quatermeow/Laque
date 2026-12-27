@@ -32,7 +32,8 @@ public:
         m_st.frameless = desc.frameless;
         m_st.overlay = desc.overlay;
         m_st.minW = desc.minWidth;
-        m_st.minH = desc.minHeight;
+            m_st.minH = desc.minHeight;
+        m_st.isPrimary = desc.primary;
         m_st.closed = false;
 
         WNDCLASSEXW wc{};
@@ -52,7 +53,7 @@ public:
         int wh = desc.height;
 
         if (desc.overlay) {
-            exStyle = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP;
+            exStyle = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP | WS_EX_NOACTIVATE;
             style = WS_POPUP;
             ww = GetSystemMetrics(SM_CXSCREEN);
             wh = GetSystemMetrics(SM_CYSCREEN);
@@ -79,7 +80,12 @@ public:
         UINT dpiVal = GetDpiForWindow(m_st.hwnd);
         m_st.dpi = dpiVal > 0 ? static_cast<f32>(dpiVal) / 96.0f : 1.0f;
 
-        if (!desc.overlay) {
+        if (desc.overlay) {
+            DWORD corner = 1;
+            DwmSetWindowAttribute(m_st.hwnd, 33, &corner, sizeof(corner));
+            COLORREF noBorder = 0xFFFFFFFEu;
+            DwmSetWindowAttribute(m_st.hwnd, 34, &noBorder, sizeof(noBorder));
+        } else {
             BOOL dark = desc.darkTitlebar ? TRUE : FALSE;
             DwmSetWindowAttribute(m_st.hwnd, 20, &dark, sizeof(dark));
             if (desc.frameless) {
@@ -99,13 +105,14 @@ public:
         m_st.width = static_cast<u32>(std::max<LONG>(1, cr.right - cr.left));
         m_st.height = static_cast<u32>(std::max<LONG>(1, cr.bottom - cr.top));
 
-        DragAcceptFiles(m_st.hwnd, TRUE);
+        if (!desc.overlay) DragAcceptFiles(m_st.hwnd, TRUE);
         ShowWindow(m_st.hwnd, desc.startMaximized && !desc.overlay ? SW_SHOWMAXIMIZED : SW_SHOW);
         UpdateWindow(m_st.hwnd);
         return true;
     }
 
     void destroy() override {
+        releaseWin32Accessibility(m_st);
         if (m_st.hwnd) {
             DestroyWindow(m_st.hwnd);
             m_st.hwnd = nullptr;
@@ -173,11 +180,14 @@ public:
             ex &= ~(WS_EX_TRANSPARENT | WS_EX_NOACTIVATE);
             SetWindowLongPtrW(m_st.hwnd, GWL_EXSTYLE, ex);
             ShowWindow(m_st.hwnd, SW_SHOW);
-            SetWindowPos(m_st.hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+            SetWindowPos(m_st.hwnd, HWND_TOPMOST, 0, 0, 0, 0,
+                SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
             SetForegroundWindow(m_st.hwnd);
         } else {
-            ex |= WS_EX_TRANSPARENT | WS_EX_NOACTIVATE;
+            ex |= (WS_EX_TRANSPARENT | WS_EX_NOACTIVATE);
             SetWindowLongPtrW(m_st.hwnd, GWL_EXSTYLE, ex);
+            SetWindowPos(m_st.hwnd, nullptr, 0, 0, 0, 0,
+                SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_HIDEWINDOW);
             ShowWindow(m_st.hwnd, SW_HIDE);
         }
     }
@@ -223,6 +233,8 @@ public:
     }
     bool openUrl(Str url) override { return openWin32Url(m_st.hwnd, url); }
     bool revealPath(Str path) override { return revealWin32Path(path); }
+    void updateAccessibility(Span<const A11yNode> nodes) override { updateWin32Accessibility(m_st, nodes); }
+    bool accessibilityRequested() const override { return m_st.a11yRequested; }
 
 private:
     Win32State m_st{};

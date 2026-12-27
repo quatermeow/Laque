@@ -3,12 +3,13 @@
 
 namespace laque {
 
-void emitPushLayerRaw(ContextImpl& ctx, f32 opacity, u8 layer) {
+void emitPushLayerRaw(ContextImpl& ctx, f32 opacity, u8 layer, u8 blendMode) {
     if (layer >= kMaxLayers) layer = kMaxLayers - 1;
     DrawCmd cmd{};
     cmd.kind = CmdKind::PushLayer;
     cmd.layer = layer;
     cmd.layerOpacity = clampf(opacity, 0.0f, 1.0f);
+    cmd.blendMode = blendMode;
     ctx.buckets[layer].cmds.push_back(cmd);
 }
 
@@ -53,6 +54,14 @@ void Context::withOpacity(f32 opacity, const std::function<void()>& fn) {
     pushOpacity(opacity);
     if (fn) fn();
     popOpacity();
+}
+
+void Context::withBlendMode(BlendMode mode, const std::function<void()>& fn) {
+    if (!fn) return;
+    u8 layer = m_impl->layerStack.empty() ? 0 : static_cast<u8>(m_impl->layerStack.back());
+    emitPushLayerRaw(*m_impl, currentOpacity(), layer, static_cast<u8>(mode));
+    fn();
+    emitPopLayerRaw(*m_impl, layer);
 }
 
 f32 Context::currentOpacity() const {
@@ -121,6 +130,7 @@ void Context::focusNext() {
         if (foundCur) {
             c.focusedId = h.id;
             c.redrawRequested = true;
+            scrollIntoView(c.focusedId);
             return;
         }
         if (h.id == c.focusedId) foundCur = true;
@@ -128,6 +138,7 @@ void Context::focusNext() {
     if (first != kNoId) {
         c.focusedId = first;
         c.redrawRequested = true;
+        scrollIntoView(c.focusedId);
     }
 }
 
@@ -143,6 +154,7 @@ void Context::focusPrev() {
         if (foundCur) {
             c.focusedId = h.id;
             c.redrawRequested = true;
+            scrollIntoView(c.focusedId);
             return;
         }
         if (h.id == c.focusedId) foundCur = true;
@@ -150,6 +162,7 @@ void Context::focusPrev() {
     if (last != kNoId) {
         c.focusedId = last;
         c.redrawRequested = true;
+        scrollIntoView(c.focusedId);
     }
 }
 

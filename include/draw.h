@@ -17,6 +17,14 @@ enum class ImageFit : u8 {
     Contain,
 };
 
+enum class BlendMode : u8 {
+    Normal,
+    Additive,
+    Screen,
+    Multiply,
+    Overlay,
+};
+
 enum QuadKind : u32 {
     QuadSolid = 0,
     QuadShadow = 1,
@@ -102,6 +110,10 @@ struct QuadInst {
     f32 blurContrast = 1.0f;
     f32 blurVibrancy = 0.0f;
     f32 blurTintMix = 1.0f;
+    f32 cornerSmooth = 0.0f;
+    f32 qpad0 = 0.0f;
+    f32 qpad1 = 0.0f;
+    f32 qpad2 = 0.0f;
 };
 
 struct GlyphInst {
@@ -160,6 +172,7 @@ struct DrawCmd {
     Rect blurRect = {};
     f32 layerOpacity = 1.0f;
     bool blurPerElement = false;
+    u8 blendMode = 0;
 };
 
 struct DrawList {

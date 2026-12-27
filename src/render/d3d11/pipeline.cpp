@@ -99,6 +99,33 @@ bool initD3D11Pipelines(D3D11State& st) {
     ad.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
     st.device->CreateBlendState(&ad, &st.blendAdditive);
 
+    D3D11_BLEND_DESC sc{};
+    sc.RenderTarget[0].BlendEnable = TRUE;
+    sc.RenderTarget[0].SrcBlend = D3D11_BLEND_ONE;
+    sc.RenderTarget[0].DestBlend = D3D11_BLEND_INV_SRC_COLOR;
+    sc.RenderTarget[0].BlendOp = D3D11_BLEND_OP_ADD;
+    sc.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ONE;
+    sc.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_INV_SRC_ALPHA;
+    sc.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
+    sc.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
+    st.device->CreateBlendState(&sc, &st.blendScreen);
+
+    D3D11_BLEND_DESC mb{};
+    mb.RenderTarget[0].BlendEnable = TRUE;
+    mb.RenderTarget[0].SrcBlend = D3D11_BLEND_DEST_COLOR;
+    mb.RenderTarget[0].DestBlend = D3D11_BLEND_INV_SRC_ALPHA;
+    mb.RenderTarget[0].BlendOp = D3D11_BLEND_OP_ADD;
+    mb.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ONE;
+    mb.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_INV_SRC_ALPHA;
+    mb.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
+    mb.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
+    st.device->CreateBlendState(&mb, &st.blendMultiply);
+
+    D3D11_BLEND_DESC rp{};
+    rp.RenderTarget[0].BlendEnable = FALSE;
+    rp.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
+    st.device->CreateBlendState(&rp, &st.blendReplace);
+
     D3D11_RASTERIZER_DESC rd{};
     rd.FillMode = D3D11_FILL_SOLID;
     rd.CullMode = D3D11_CULL_NONE;
@@ -148,7 +175,8 @@ void releaseD3D11Pipelines(D3D11State& st) {
     rel(st.glyphBuf); rel(st.glyphSrv); st.glyphCap = 0;
     rel(st.triBuf); st.triCap = 0;
     rel(st.frameCB); rel(st.blurCB); rel(st.bloomCB); rel(st.drawCB); rel(st.shaderCB); rel(st.layerCB);
-    rel(st.linearClamp); rel(st.depthOff); rel(st.raster); rel(st.blendPremul); rel(st.blendAdditive);
+    rel(st.linearClamp); rel(st.depthOff); rel(st.raster);
+    rel(st.blendPremul); rel(st.blendAdditive); rel(st.blendScreen); rel(st.blendMultiply); rel(st.blendReplace);
     rel(st.triLayout);
     rel(st.quadVS); rel(st.quadPS);
     rel(st.glyphVS); rel(st.glyphPS);

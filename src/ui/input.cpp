@@ -15,6 +15,7 @@ void ContextImpl::processFrameEvents() {
     for (int i = 0; i < 128; ++i) {
         keyPressedState[i] = false;
         keyPressedWithMods[i] = false;
+        keyConsumedState[i] = false;
     }
     doubleClick = false;
     prevMouse = mouse;
@@ -70,6 +71,10 @@ void ContextImpl::processFrameEvents() {
                 keyPressedWithMods[k] = true;
             }
             mods = ev.mods;
+            if (owner && k > 0) {
+                std::string msg = "Key: " + formatShortcut(ev.key, ev.mods);
+                owner->logEvent(msg);
+            }
             break;
         }
         case EventKind::KeyUp: {
@@ -160,6 +165,7 @@ void ContextImpl::updateHitTesting() {
         }
         pressedId = kNoId;
         activeDragId = kNoId;
+        activeBarId = kNoId;
         redrawRequested = true;
     }
 
@@ -171,6 +177,90 @@ void ContextImpl::updateHitTesting() {
 }
 
 void ContextImpl::updateScrollInertia() {
+    hoveredBarId = kNoId;
+    auto barGeom = [](const WidgetState& ws, bool horiz, Rect& track, Rect& thumb, f32& maxS) -> bool {
+        Rect r = ws.rect;
+        bool hasV = ws.scrollY && ws.contentH > r.h + 1.0f && r.h > 24.0f;
+        bool hasH = ws.scrollX && ws.contentW > r.w + 1.0f && r.w > 24.0f;
+        if (!horiz) {
+            if (!hasV) return false;
+            f32 tH = r.h - 8.0f - (hasH ? 8.0f : 0.0f);
+            if (tH <= 12.0f) return false;
+            f32 thH = clampf((r.h / ws.contentH) * tH, 24.0f, tH);
+            maxS = ws.contentH - r.h;
+            f32 ty = r.y + 4.0f + (maxS > 0.0f ? ws.sy / maxS : 0.0f) * (tH - thH);
+            track = { r.right() - 12.0f, r.y + 4.0f, 12.0f, tH };
+            thumb = { r.right() - 12.0f, ty, 12.0f, thH };
+            return true;
+        }
+        if (!hasH) return false;
+        f32 tW = r.w - 8.0f - (hasV ? 8.0f : 0.0f);
+        if (tW <= 12.0f) return false;
+        f32 thW = clampf((r.w / ws.contentW) * tW, 24.0f, tW);
+        maxS = ws.contentW - r.w;
+        f32 tx = r.x + 4.0f + (maxS > 0.0f ? ws.sx / maxS : 0.0f) * (tW - thW);
+        track = { r.x + 4.0f, r.bottom() - 12.0f, tW, 12.0f };
+        thumb = { tx, r.bottom() - 12.0f, thW, 12.0f };
+        return true;
+    };
+
+    if (activeBarId != kNoId && mouseDownState[0]) {
+        if (WidgetState* ws = states.find(activeBarId)) {
+            Rect tr{}, th{}; f32 maxS = 0.0f;
+            if (barGeom(*ws, activeBarHoriz, tr, th, maxS)) {
+                if (!activeBarHoriz) {
+                    f32 avail = tr.h - th.h;
+                    f32 frac = avail > 0.5f ? clampf((mouse.y - activeBarGrab - tr.y) / avail, 0.0f, 1.0f) : 0.0f;
+                    ws->sy = frac * maxS;
+                    ws->velY = 0.0f;
+                } else {
+                    f32 avail = tr.w - th.w;
+                    f32 frac = avail > 0.5f ? clampf((mouse.x - activeBarGrab - tr.x) / avail, 0.0f, 1.0f) : 0.0f;
+                    ws->sx = frac * maxS;
+                    ws->velX = 0.0f;
+                }
+                hoveredBarId = activeBarId;
+                hoveredBarHoriz = activeBarHoriz;
+                redrawRequested = true;
+            }
+        }
+    } else {
+        for (i32 i = static_cast<i32>(prevHits.size()) - 1; i >= 0; --i) {
+            const HitEntry& h = prevHits[static_cast<size_t>(i)];
+            if (!h.scrollX && !h.scrollY) continue;
+            if (!h.clip.contains(mouse) || !h.rect.contains(mouse)) continue;
+            WidgetState* ws = states.find(h.id);
+            if (!ws) continue;
+            for (int ax = 0; ax < 2; ++ax) {
+                bool horiz = (ax == 1);
+                Rect tr{}, th{}; f32 maxS = 0.0f;
+                if (!barGeom(*ws, horiz, tr, th, maxS)) continue;
+                if (tr.contains(mouse)) {
+                    hoveredBarId = h.id;
+                    hoveredBarHoriz = horiz;
+                    if (mousePressedState[0]) {
+                        activeBarId = h.id;
+                        activeBarHoriz = horiz;
+                        if (th.contains(mouse)) {
+                            activeBarGrab = horiz ? (mouse.x - th.x) : (mouse.y - th.y);
+                        } else {
+                            activeBarGrab = horiz ? (th.w * 0.5f) : (th.h * 0.5f);
+                            f32 avail = horiz ? (tr.w - th.w) : (tr.h - th.h);
+                            f32 pos = horiz ? (mouse.x - activeBarGrab - tr.x) : (mouse.y - activeBarGrab - tr.y);
+                            f32 frac = avail > 0.5f ? clampf(pos / avail, 0.0f, 1.0f) : 0.0f;
+                            if (horiz) { ws->sx = frac * maxS; ws->velX = 0.0f; }
+                            else { ws->sy = frac * maxS; ws->velY = 0.0f; }
+                        }
+                        pressedId = kNoId;
+                        redrawRequested = true;
+                    }
+                    break;
+                }
+            }
+            if (hoveredBarId != kNoId) break;
+        }
+    }
+
     if (std::fabs(wheel.x) > 0.001f || std::fabs(wheel.y) > 0.001f) {
         i32 bestLayer = -1;
         Id targetId = kNoId;
@@ -202,12 +292,47 @@ void ContextImpl::updateScrollInertia() {
         }
     }
 
+    bool pgUp = keyPressedState[static_cast<u32>(Key::PageUp)];
+    bool pgDn = keyPressedState[static_cast<u32>(Key::PageDown)];
+    bool homeK = keyPressedState[static_cast<u32>(Key::Home)];
+    bool endK = keyPressedState[static_cast<u32>(Key::End)];
+    if ((pgUp || pgDn || homeK || endK) && !hasFocusedText) {
+        Id keyTarget = kNoId;
+        for (i32 i = static_cast<i32>(prevHits.size()) - 1; i >= 0; --i) {
+            const HitEntry& h = prevHits[static_cast<size_t>(i)];
+            if (!h.scrollY) continue;
+            if ((focusedId != kNoId && h.id == focusedId) || (h.clip.contains(mouse) && h.rect.contains(mouse))) {
+                keyTarget = h.id;
+                break;
+            }
+        }
+        if (keyTarget != kNoId) {
+            if (WidgetState* ws = states.find(keyTarget); ws && ws->contentH > ws->viewH) {
+                f32 maxY = ws->contentH - ws->viewH;
+                if (pgUp) ws->sy = clampf(ws->sy - ws->viewH * 0.85f, 0.0f, maxY);
+                if (pgDn) ws->sy = clampf(ws->sy + ws->viewH * 0.85f, 0.0f, maxY);
+                if (homeK) ws->sy = 0.0f;
+                if (endK) ws->sy = maxY;
+                ws->velY = 0.0f;
+                redrawRequested = true;
+            }
+        }
+    }
+
+    f32 barLerp = clampf(dt * 14.0f, 0.0f, 1.0f);
     f32 decay = std::exp(-clampf(dt, 0.0f, 0.05f) * 14.0f);
     auto* entries = states.entries();
     u32 cap = states.capacity();
     for (u32 i = 0; i < cap; ++i) {
         if (!entries[i].used) continue;
         WidgetState& ws = entries[i].value;
+        Id eid = entries[i].key;
+        f32 tV = (hoveredBarId == eid && !hoveredBarHoriz) || (activeBarId == eid && !activeBarHoriz) ? 1.0f : 0.0f;
+        f32 tH = (hoveredBarId == eid && hoveredBarHoriz) || (activeBarId == eid && activeBarHoriz) ? 1.0f : 0.0f;
+        if (std::fabs(tV - ws.barAnimV) > 0.005f) { ws.barAnimV = lerpf(ws.barAnimV, tV, barLerp); animating = true; }
+        else ws.barAnimV = tV;
+        if (std::fabs(tH - ws.barAnimH) > 0.005f) { ws.barAnimH = lerpf(ws.barAnimH, tH, barLerp); animating = true; }
+        else ws.barAnimH = tH;
         if (std::fabs(ws.velY) > 0.4f) {
             f32 maxY = ws.contentH > ws.viewH ? ws.contentH - ws.viewH : 0.0f;
             ws.sy = clampf(ws.sy + ws.velY * dt * 4.5f, 0.0f, maxY);

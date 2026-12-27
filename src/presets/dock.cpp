@@ -1,3 +1,4 @@
+#include <app.h>
 #include <dock.h>
 #include <widgets.h>
 #include <algorithm>
@@ -286,10 +287,93 @@ void DockSpace::render(Context& ui, Str key, const Style& style, const std::func
         if (!ui.mouseDown(MouseBtn::Left)) {
             if (hoverDropNode != 0) {
                 moveTab(draggingFromNode, draggingTabIdx, hoverDropNode, hoverDropSide);
+            } else {
+                Rect rootR = ui.prevRect(base);
+                if (!rootR.empty() && !rootR.contains(mouse)) {
+                    wantDetach = true;
+                    detachFromNode = draggingFromNode;
+                    detachTabIdx = draggingTabIdx;
+                }
             }
             dragging = false;
             hoverDropNode = 0;
         }
+    }
+}
+
+u32 DockSpace::detachTab(App& app, u32 leafId, u32 tabIdx, const std::function<void(Context&, Str tabId)>& drawTab) {
+    DockNode* src = getNode(leafId);
+    if (!src || src->isSplit || tabIdx >= src->tabs.size()) return kNoWindow;
+    DockTab dt = src->tabs[tabIdx];
+    WindowDesc wd{};
+    wd.title = dt.title;
+    wd.width = 480;
+    wd.height = 360;
+    wd.minWidth = 260;
+    wd.minHeight = 180;
+    wd.frameless = false;
+    wd.darkTitlebar = app.context().theme().dark;
+    std::string tabIdCopy = dt.id;
+    std::string titleCopy = dt.title;
+    WindowId wid = app.createWindow(wd);
+    if (wid == kNoWindow) return kNoWindow;
+    app.setWindowBuild(wid, [this, wid, tabIdCopy, titleCopy, drawTab](Context& cui) {
+        const Theme& th = cui.theme();
+        cui.col(Style{}.grow().fill(th.bg), [&] {
+            cui.row(Style{}.growW().height(32.0f).padXY(10.0f, 0.0f).between().alignMid()
+                .fill(th.surfaceAlt).bdr(Border::bottom(1.0f, th.border)), [&] {
+                cui.text(titleCopy, TextStyle{}.sz(12.0f).wt(Weight::SemiBold).col(th.text));
+                if (button(cui, "Dock", ButtonStyle{ .variant = BtnVariant::Ghost, .h = 22.0f, .fontSize = 11.0f, .padX = 8.0f }).clicked) {
+                    cui.requestClose();
+                }
+            });
+            cui.col(Style{}.grow().wPct(1.0f).padAll(10.0f), [&] {
+                if (drawTab) drawTab(cui, tabIdCopy);
+            });
+        });
+    });
+    removeTab(leafId, tabIdx);
+    detached.push_back({ std::move(dt), wid });
+    return wid;
+}
+
+void DockSpace::redockWindow(App& app, u32 windowId, u32 targetLeaf) {
+    for (size_t i = 0; i < detached.size(); ++i) {
+        if (detached[i].windowId != windowId) continue;
+        DockTab dt = std::move(detached[i].tab);
+        detached.erase(detached.begin() + static_cast<ptrdiff_t>(i));
+        app.destroyWindow(windowId);
+        u32 leaf = targetLeaf;
+        if (leaf == 0 || !getNode(leaf) || getNode(leaf)->isSplit) {
+            for (const DockNode& n : nodes) {
+                if (!n.isSplit) { leaf = n.id; break; }
+            }
+        }
+        if (DockNode* dst = getNode(leaf); dst && !dst->isSplit) {
+            dst->tabs.push_back(std::move(dt));
+            dst->activeTab = static_cast<u32>(dst->tabs.size() - 1);
+        }
+        return;
+    }
+}
+
+void DockSpace::renderWithWindows(App& app, Str key, const Style& style,
+    const std::function<void(Str tabId)>& drawTab,
+    const std::function<void(Context&, Str tabId)>& drawDetached) {
+    wantDetach = false;
+    render(app.context(), key, style, drawTab);
+    if (wantDetach) {
+        wantDetach = false;
+        detachTab(app, detachFromNode, detachTabIdx, drawDetached);
+    }
+    for (size_t i = 0; i < detached.size();) {
+        u32 wid = detached[i].windowId;
+        Platform* wp = app.windowPlatform(wid);
+        if (!wp || wp->shouldClose()) {
+            redockWindow(app, wid);
+            continue;
+        }
+        ++i;
     }
 }
 

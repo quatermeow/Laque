@@ -7,13 +7,30 @@
 
 namespace laque {
 
+struct Win32A11yNode {
+    Id id = kNoId;
+    Id parent = kNoId;
+    Rect rect = {};
+    A11yRole role = A11yRole::None;
+    std::string name;
+    std::string value;
+    bool focused = false;
+    bool checked = false;
+    bool hasChecked = false;
+    bool disabled = false;
+};
+
 struct Win32State {
     HWND hwnd = nullptr;
     HINSTANCE hinst = nullptr;
     bool closed = false;
+    bool isPrimary = true;
     bool frameless = false;
     bool overlay = false;
     bool focused = true;
+    bool a11yRequested = false;
+    void* accessible = nullptr;
+    std::vector<Win32A11yNode> a11yNodes;
     i32 minW = 640;
     i32 minH = 420;
     f32 dpi = 1.0f;
@@ -52,6 +69,9 @@ std::string runWin32FileDialog(HWND hwnd, bool save, Str title, Str defaultName,
 std::string runWin32FolderDialog(HWND hwnd, Str title);
 bool openWin32Url(HWND hwnd, Str url);
 bool revealWin32Path(Str path);
+void updateWin32Accessibility(Win32State& st, Span<const A11yNode> nodes);
+void releaseWin32Accessibility(Win32State& st);
+LRESULT handleWin32GetObject(Win32State& st, HWND hwnd, WPARAM wp, LPARAM lp);
 
 Platform* createWin32Platform();
 Win32State* getExternalWin32State(Platform& p);

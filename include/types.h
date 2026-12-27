@@ -1,9 +1,13 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <initializer_list>
 #include <string_view>
+#include <type_traits>
+#include <vector>
 
 namespace laque {
 
@@ -23,11 +27,18 @@ constexpr Id kNoId = 0ull;
 
 template <typename T>
 struct Span {
+    using Value = std::remove_const_t<T>;
     const T* ptr = nullptr;
     u32 count = 0;
 
     constexpr Span() = default;
     constexpr Span(const T* p, u32 c) : ptr(p), count(c) {}
+    template <size_t N>
+    constexpr Span(const Value (&arr)[N]) : ptr(arr), count(static_cast<u32>(N)) {}
+    template <size_t N>
+    constexpr Span(const std::array<Value, N>& arr) : ptr(arr.data()), count(static_cast<u32>(N)) {}
+    Span(const std::vector<Value>& vec) : ptr(vec.data()), count(static_cast<u32>(vec.size())) {}
+    constexpr Span(std::initializer_list<Value> list) : ptr(list.begin()), count(static_cast<u32>(list.size())) {}
     constexpr const T* begin() const { return ptr; }
     constexpr const T* end() const { return ptr + count; }
     constexpr const T& operator[](u32 i) const { return ptr[i]; }

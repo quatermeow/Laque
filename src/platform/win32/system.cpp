@@ -121,9 +121,16 @@ void setWin32AlwaysOnTop(HWND hwnd, bool top) {
 void setWin32ClickThrough(HWND hwnd, bool enabled) {
     if (!hwnd) return;
     LONG_PTR ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-    if (enabled) ex |= (WS_EX_TRANSPARENT | WS_EX_LAYERED);
-    else ex &= ~WS_EX_TRANSPARENT;
+    bool isDComp = (ex & WS_EX_NOREDIRECTIONBITMAP) != 0;
+    if (enabled) {
+        ex |= WS_EX_TRANSPARENT;
+        if (!isDComp) ex |= WS_EX_LAYERED;
+    } else {
+        ex &= ~WS_EX_TRANSPARENT;
+    }
     SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex);
+    SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+        SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
 void setWin32WindowOpacity(HWND hwnd, f32 opacity) {
@@ -131,7 +138,11 @@ void setWin32WindowOpacity(HWND hwnd, f32 opacity) {
     f32 clamped = opacity < 0.0f ? 0.0f : (opacity > 1.0f ? 1.0f : opacity);
     LONG_PTR ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
     if (clamped < 0.999f) {
-        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex | WS_EX_LAYERED);
+        if (!(ex & WS_EX_LAYERED)) {
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex | WS_EX_LAYERED);
+            SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+                SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
         SetLayeredWindowAttributes(hwnd, 0, static_cast<BYTE>(clamped * 255.0f + 0.5f), LWA_ALPHA);
     } else if (ex & WS_EX_LAYERED) {
         SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);

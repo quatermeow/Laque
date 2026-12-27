@@ -6,7 +6,8 @@ u32 countFlowChildren(const NodeTree& tree, u32 parentIdx) {
     const LayoutNode& p = tree.get(parentIdx);
     u32 n = 0;
     for (u32 c = p.firstChild; c != kInvalidIndex; c = tree.get(c).nextSibling) {
-        if (tree.get(c).style.pos != Position::Absolute) ++n;
+        const LayoutNode& ch = tree.get(c);
+        if (ch.style.pos != Position::Absolute && ch.style.display != Display::None) ++n;
     }
     return n;
 }
@@ -17,7 +18,7 @@ void collectFlow(const NodeTree& tree, u32 parentIdx, u32* out, u32& count) {
     bool hasOrder = false;
     for (u32 c = p.firstChild; c != kInvalidIndex; c = tree.get(c).nextSibling) {
         const LayoutNode& ch = tree.get(c);
-        if (ch.style.pos == Position::Absolute) continue;
+        if (ch.style.pos == Position::Absolute || ch.style.display == Display::None) continue;
         if (ch.style.orderVal != 0) hasOrder = true;
         out[count++] = c;
     }

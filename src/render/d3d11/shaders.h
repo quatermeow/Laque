@@ -17,6 +17,7 @@ struct QuadInst {
     float rotRad, scaleX, scaleY, emissive;
     float blurSat, blurGrain;
     float blurBright, blurContrast, blurVibrancy, blurTintMix;
+    float cornerSmooth, qpad0, qpad1, qpad2;
 };
 
 cbuffer FrameCB : register(b0) {
@@ -73,6 +74,17 @@ float sdRoundBox(float2 p, float2 b, float4 r) {
     r.x = (p.y > 0.0) ? r.y : r.x;
     float2 q = abs(p) - b + r.x;
     return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r.x;
+}
+
+float sdRoundBoxS(float2 p, float2 b, float4 r, float sm) {
+    if (sm <= 0.001) return sdRoundBox(p, b, r);
+    r.xy = (p.x > 0.0) ? r.yz : r.xw;
+    r.x = (p.y > 0.0) ? r.y : r.x;
+    float2 q = abs(p) - b + r.x;
+    float2 qa = max(q, 0.0);
+    float k = lerp(2.0, 4.2, clamp(sm, 0.0, 1.0));
+    float d = pow(max(pow(qa.x, k) + pow(qa.y, k), 1e-12), 1.0 / k);
+    return min(max(q.x, q.y), 0.0) + d - r.x;
 }
 
 float2 erfApprox(float2 x) {
@@ -184,7 +196,7 @@ PSOut psMain(VSOut inp) {
     float maxR = min(halfSize.x, halfSize.y);
     float4 rad = min(float4(q.radTL, q.radTR, q.radBR, q.radBL), maxR);
     float avgR = (rad.x + rad.y + rad.z + rad.w) * 0.25;
-    float dOuter = sdRoundBox(p, halfSize, rad);
+    float dOuter = sdRoundBoxS(p, halfSize, rad, q.cornerSmooth);
     float outerMask = clamp(0.5 - dOuter / max(localAa, 0.001), 0.0, 1.0);
 
     float dither = (ignNoise(inp.pos.xy) - 0.5) * 0.0028;
@@ -208,7 +220,7 @@ PSOut psMain(VSOut inp) {
             float2 innerMax = float2(q.w + q.shdOx, q.h + q.shdOy);
             float2 ih = (innerMax - innerMin) * 0.5;
             float2 ip = inp.boxPos - (innerMin + ih);
-            float dIn = sdRoundBox(ip, ih, rad);
+            float dIn = sdRoundBoxS(ip, ih, rad, q.cornerSmooth);
             float inMask = clamp(0.5 - dIn / max(localAa, 0.001), 0.0, 1.0);
             a = clamp(outerMask - inMask, 0.0, 1.0);
         } else {
@@ -261,7 +273,7 @@ PSOut psMain(VSOut inp) {
                 q.radBR - max(q.bdrB, q.bdrR),
                 q.radBL - max(q.bdrB, q.bdrL)), 0.0);
             innerRad = min(innerRad, min(innerHalf.x, innerHalf.y));
-            float dInner = sdRoundBox(innerP, innerHalf, innerRad);
+            float dInner = sdRoundBoxS(innerP, innerHalf, innerRad, q.cornerSmooth);
             float innerMask = clamp(0.5 - dInner / max(localAa, 0.001), 0.0, 1.0);
             float bdrMask = clamp(outerMask - innerMask, 0.0, 1.0);
             float4 bc = unpackColor(q.borderColor);
@@ -300,7 +312,7 @@ PSOut psMain(VSOut inp) {
             q.radBR - max(q.bdrB, q.bdrR),
             q.radBL - max(q.bdrB, q.bdrL)), 0.0);
         innerRad = min(innerRad, min(innerHalf.x, innerHalf.y));
-        float dInner = sdRoundBox(innerP, innerHalf, innerRad);
+        float dInner = sdRoundBoxS(innerP, innerHalf, innerRad, q.cornerSmooth);
         float innerMask = clamp(0.5 - dInner / max(localAa, 0.001), 0.0, 1.0);
         float bdrMask = clamp(outerMask - innerMask, 0.0, 1.0);
 

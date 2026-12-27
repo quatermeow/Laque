@@ -41,6 +41,11 @@ f32 childOuterMeasureH(const LayoutNode& ch) {
 void measureWidths(NodeTree& tree, TextEngine& text, Arena& arena, u32 idx) {
     if (idx == kInvalidIndex) return;
     LayoutNode& n = tree.get(idx);
+    if (n.style.display == Display::None) {
+        n.fitW = 0.0f;
+        n.rectW = 0.0f;
+        return;
+    }
 
     if (n.kind == NodeKind::Icon) {
         n.fitW = clampDim(n.iconSize, n.style.minW, n.style.maxW);
@@ -68,8 +73,16 @@ void measureWidths(NodeTree& tree, TextEngine& text, Arena& arena, u32 idx) {
 
     for (u32 c = n.firstChild; c != kInvalidIndex; c = tree.get(c).nextSibling) {
         measureWidths(tree, text, arena, c);
+    }
+
+    if (n.style.layout == LayoutMode::Grid) {
+        measureGridWidths(tree, arena, idx);
+        return;
+    }
+
+    for (u32 c = n.firstChild; c != kInvalidIndex; c = tree.get(c).nextSibling) {
         LayoutNode& ch = tree.get(c);
-        if (ch.style.pos == Position::Absolute) continue;
+        if (ch.style.pos == Position::Absolute || ch.style.display == Display::None) continue;
         f32 cw = childOuterMeasureW(ch);
         sumW += cw;
         if (cw > maxChildW) maxChildW = cw;
@@ -103,6 +116,12 @@ void measureWidths(NodeTree& tree, TextEngine& text, Arena& arena, u32 idx) {
 void measureHeights(NodeTree& tree, TextEngine& text, Arena& arena, u32 idx) {
     if (idx == kInvalidIndex) return;
     LayoutNode& n = tree.get(idx);
+    if (n.style.display == Display::None) {
+        n.fitH = 0.0f;
+        n.rectH = 0.0f;
+        n.baseline = 0.0f;
+        return;
+    }
 
     if (n.kind == NodeKind::Icon) {
         n.fitH = clampDim(n.iconSize, n.style.minH, n.style.maxH);
@@ -141,6 +160,12 @@ void measureHeights(NodeTree& tree, TextEngine& text, Arena& arena, u32 idx) {
 
     for (u32 c = n.firstChild; c != kInvalidIndex; c = tree.get(c).nextSibling) {
         measureHeights(tree, text, arena, c);
+    }
+
+    if (n.style.layout == LayoutMode::Grid) {
+        measureGridHeights(tree, arena, idx);
+        n.baseline = n.rectH;
+        return;
     }
 
     u32 actualFlow = 0;

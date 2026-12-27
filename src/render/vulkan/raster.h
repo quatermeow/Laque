@@ -5,7 +5,7 @@
 
 namespace laque::vk {
 
-inline f32 sdRoundBox2D(f32 px, f32 py, f32 hx, f32 hy, f32 rtl, f32 rtr, f32 rbr, f32 rbl) {
+inline f32 sdRoundBox2D(f32 px, f32 py, f32 hx, f32 hy, f32 rtl, f32 rtr, f32 rbr, f32 rbl, f32 smooth = 0.0f) {
     f32 r = px > 0.0f ? (py > 0.0f ? rbr : rtr) : (py > 0.0f ? rbl : rtl);
     f32 maxR = std::min(hx, hy);
     if (r > maxR) r = maxR;
@@ -13,6 +13,11 @@ inline f32 sdRoundBox2D(f32 px, f32 py, f32 hx, f32 hy, f32 rtl, f32 rtr, f32 rb
     f32 qy = std::fabs(py) - hy + r;
     f32 dx = qx > 0.0f ? qx : 0.0f;
     f32 dy = qy > 0.0f ? qy : 0.0f;
+    if (smooth > 0.001f) {
+        f32 k = lerpf(2.0f, 4.2f, clampf(smooth, 0.0f, 1.0f));
+        f32 dist = std::pow(std::max(std::pow(dx, k) + std::pow(dy, k), 1e-12f), 1.0f / k);
+        return std::min(std::max(qx, qy), 0.0f) + dist - r;
+    }
     return std::min(std::max(qx, qy), 0.0f) + std::sqrt(dx * dx + dy * dy) - r;
 }
 
@@ -82,7 +87,7 @@ inline void rasterDrawList(u8* fb, u32 w, u32 h, const DrawList& list,
                 f32 ly = (static_cast<f32>(y) + 0.5f) / sy - q.y;
                 for (i32 x = x0; x < x1; ++x) {
                     f32 lx = (static_cast<f32>(x) + 0.5f) / sx - q.x;
-                    f32 om = clampf(0.5f - sdRoundBox2D(lx - hx, ly - hy, hx, hy, q.radTL, q.radTR, q.radBR, q.radBL) * sx, 0.0f, 1.0f);
+                    f32 om = clampf(0.5f - sdRoundBox2D(lx - hx, ly - hy, hx, hy, q.radTL, q.radTR, q.radBR, q.radBL, q.cornerSmooth) * sx, 0.0f, 1.0f);
                     f32 im = clampf(0.5f - sdRoundBox2D(lx - q.shdOx - hx, ly - q.shdOy - hy, hx, hy, q.radTL, q.radTR, q.radBR, q.radBL) * sx, 0.0f, 1.0f);
                     f32 a = clampf(om - im, 0.0f, 1.0f) * sa * q.opacity;
                     if (a > 0.002f) blendPixelBgra(fb + (static_cast<size_t>(y) * w + static_cast<size_t>(x)) * 4u, sr, sg, sb, a);
@@ -99,7 +104,7 @@ inline void rasterDrawList(u8* fb, u32 w, u32 h, const DrawList& list,
             f32 ly = (static_cast<f32>(y) + 0.5f) / sy - q.y;
             for (i32 x = x0; x < x1; ++x) {
                 f32 lx = (static_cast<f32>(x) + 0.5f) / sx - q.x;
-                f32 om = clampf(0.5f - sdRoundBox2D(lx - hx, ly - hy, hx, hy, q.radTL, q.radTR, q.radBR, q.radBL) * sx, 0.0f, 1.0f);
+                f32 om = clampf(0.5f - sdRoundBox2D(lx - hx, ly - hy, hx, hy, q.radTL, q.radTR, q.radBR, q.radBL, q.cornerSmooth) * sx, 0.0f, 1.0f);
                 if (om <= 0.001f) continue;
                 u8* p = fb + (static_cast<size_t>(y) * w + static_cast<size_t>(x)) * 4u;
                 f32 fr = r0, fg = g0, fbv = b0, fa = a0;
@@ -127,7 +132,7 @@ inline void rasterDrawList(u8* fb, u32 w, u32 h, const DrawList& list,
                 }
                 if (hasBdr) {
                     f32 ix = std::max((q.w - q.bdrL - q.bdrR) * 0.5f, 0.0f), iy = std::max((q.h - q.bdrT - q.bdrB) * 0.5f, 0.0f);
-                    f32 im = clampf(0.5f - sdRoundBox2D(lx - (q.bdrL + ix), ly - (q.bdrT + iy), ix, iy, std::max(0.0f, q.radTL - 1.0f), std::max(0.0f, q.radTR - 1.0f), std::max(0.0f, q.radBR - 1.0f), std::max(0.0f, q.radBL - 1.0f)) * sx, 0.0f, 1.0f);
+                    f32 im = clampf(0.5f - sdRoundBox2D(lx - (q.bdrL + ix), ly - (q.bdrT + iy), ix, iy, std::max(0.0f, q.radTL - 1.0f), std::max(0.0f, q.radTR - 1.0f), std::max(0.0f, q.radBR - 1.0f), std::max(0.0f, q.radBL - 1.0f), q.cornerSmooth) * sx, 0.0f, 1.0f);
                     blendPixelBgra(p, fr, fg, fbv, fa * im * q.opacity);
                     blendPixelBgra(p, br, bg, bb, ba * clampf(om - im, 0.0f, 1.0f) * q.opacity);
                 } else {

@@ -177,7 +177,7 @@ void renderD3D11Frame(D3D11State& st, const DrawList& list) {
     for (u32 i = 0; i < list.cmdCount; ++i) {
         const DrawCmd& cmd = list.cmds[i];
         if (cmd.kind == CmdKind::PushLayer) {
-            pushD3D11Layer(st, cmd.layerOpacity);
+            pushD3D11Layer(st, cmd.layerOpacity, cmd.blendMode);
             bindCommon();
             continue;
         }

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "a11y.h"
 #include "draw.h"
 #include "input.h"
 #include "style.h"
@@ -86,6 +87,7 @@ struct WindowDesc {
     bool alwaysOnTop = false;
     bool clickThrough = false;
     bool startMaximized = false;
+    bool primary = true;
 };
 
 using HitTestFn = HitZone (*)(void* user, f32 x, f32 y);
@@ -138,6 +140,8 @@ public:
     virtual Str pickFolderDialog(Str title = {}) { (void)title; return {}; }
     virtual bool openUrl(Str url) { (void)url; return false; }
     virtual bool revealPath(Str path) { (void)path; return false; }
+    virtual void updateAccessibility(Span<const A11yNode> nodes) { (void)nodes; }
+    virtual bool accessibilityRequested() const { return false; }
 };
 
 struct GlyphInfo {

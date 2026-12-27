@@ -1,12 +1,11 @@
 <div align="center">
 
-<h1>Working with Laque</h1>
+<h1>Guide</h1>
 
-<p>Practical handbook, full CSS Flexbox cookbook, cross-platform setup, and AI-agent rules for <strong>Laque v0.3</strong>.</p>
+<p>Setup, layout cookbook, and practical examples for <strong>Laque v0.4</strong>.</p>
 
 <p>
-  <a href="../../README.md">← README</a>
-  &nbsp;&nbsp;|&nbsp;&nbsp;
+  <a href="../../README.md">← README</a> &nbsp;·&nbsp;
   <strong>Guide</strong> &nbsp;·&nbsp;
   <a href="api.md">API</a> &nbsp;·&nbsp;
   <a href="widgets.md">Widgets</a> &nbsp;·&nbsp;
@@ -17,53 +16,51 @@
 
 ---
 
-## 1. Setup & Integration
+## Integration
 
-Add `include/` and `src/` to your compiler include paths and compile the `.cpp` files directly into your target — no CMake or package manager required:
+Add `include/` and `src/` to your compiler include paths and compile the `.cpp` files directly with C++20. No CMake or external package manager is required.
 
-- **Core:** `src/core/`, `src/layout/`, `src/ui/`, `src/text/`, `src/platform/` (`win32/`, `linux/`, or `null/`), and `src/render/` (`d3d11/`, `d3d12/`, `d3d9/`, `gl/`, `vulkan/`, or `null/` for headless builds).
-- **Optional presets:** `src/presets/`. Omit `src/presets/` if you build everything from raw `Context` primitives.
+- **Core:** `src/core/`, `src/layout/`, `src/ui/`, `src/text/`, `src/platform/`, `src/render/`, `src/capi/`.
+- **Optional presets:** add `src/presets/` for ready-made controls, docking, charts, tools, 3D gizmos, and `TextEditor`. Omit it for a bare layout and drawing core.
+- **Header:** include `<laque.h>` for the full public API, or include individual flat headers from `include/`.
 
-Include the single umbrella header:
+Platform build flags:
 
-```cpp
-#include <laque.h>
-```
+- **Windows (MSVC):** `/std:c++20 /DUNICODE /D_UNICODE /DNOMINMAX /DWIN32_LEAN_AND_MEAN`, link `d3d11`, `d3d12`, `d3d9`, `opengl32`, `dxgi`, `d3dcompiler`, `dcomp`, `dwrite`, `dwmapi`, `windowscodecs`, `user32`, `gdi32`, `ole32`, `oleaut32`, `oleacc`, `imm32`, `comdlg32`, `shell32`.
+- **Linux (GCC/Clang):** `-std=c++20 -Iinclude -Isrc -ldl` with `src/platform/linux/x11.cpp` and `src/platform/null/`.
+- **Headless:** compile `src/platform/null/` and `src/render/null/` with no system libraries.
 
-- **Windows (MSVC):** compile with `/std:c++20 /DUNICODE /D_UNICODE /DNOMINMAX /DWIN32_LEAN_AND_MEAN` and link against `d3d11`, `d3d12`, `d3d9`, `opengl32`, `dxgi`, `d3dcompiler`, `dcomp`, `dwrite`, `dwmapi`, `windowscodecs`, `user32`, `gdi32`, `ole32`, `imm32`, `comdlg32`, and `shell32`.
-- **Linux (GCC/Clang):** compile with `-std=c++20 -Iinclude -Isrc -ldl` using `src/platform/linux/x11.cpp` (dynamic zero-SDK `libX11.so.6` loader) and `src/platform/null/` for headless text/renderer fallbacks.
-- **Headless:** compile `src/platform/null/` and `src/render/null/` on any platform with zero system libraries.
-
-## 2. Minimal Application
+## Minimal App
 
 ```cpp
 #include <laque.h>
+
+using namespace laque;
 
 int main() {
-    laque::AppConfig cfg{};
-    cfg.title = "Hello Laque";
-    cfg.width = 960;
-    cfg.height = 600;
-
-    laque::App app;
-    if (!app.init(cfg)) return 1;
+    App app;
+    if (!app.init({ .title = "Laque", .width = 960, .height = 600 }))
+        return 1;
 
     int clicks = 0;
-    app.run([&](laque::Context& ui) {
+
+    app.run([&](Context& ui) {
         const auto& t = ui.theme();
-        ui.col(laque::Style{}.grow().center().fill(t.bg), [&] {
-            ui.col(laque::Style{}.width(340.0f).padAll(24.0f).spaced(12.0f)
-                .round(12.0f).fill(t.surface).bdr(1.0f, t.border)
-                .shd(laque::Shadow::soft(20.0f, 0.45f)).rim(t.rim), [&] {
-                ui.text("Laque Ready", laque::TextStyle{}.sz(18.0f).wt(laque::Weight::SemiBold).col(t.text));
-                ui.text("Build layouts like CSS Flexbox at native GPU speed.",
-                    laque::TextStyle{}.sz(13.0f).col(t.muted).wrapped());
-                if (laque::button(ui, "Increment", laque::ButtonStyle{
-                    .variant = laque::BtnVariant::Primary,
-                    .w = laque::Size::grow(),
-                }).clicked) {
-                    clicks++;
-                }
+        auto card = Style{}.width(360).padAll(24).spaced(14).round(14)
+            .squircle(0.6f).fill(t.surface).bdr(1, t.border)
+            .shd(Shadow::soft(20, 0.45f)).rim(t.rim);
+
+        ui.col(Style{}.grow().center().fill(t.bg), [&] {
+            ui.col(card, [&] {
+                ui.text("Welcome to Laque",
+                    TextStyle{}.sz(20).wt(Weight::SemiBold).col(t.text));
+                ui.text("GPU-rendered Flexbox & Grid UI in pure C++20.",
+                    TextStyle{}.sz(13).col(t.muted).wrapped());
+                ButtonStyle btn{
+                    .variant = BtnVariant::Primary,
+                    .w = Size::grow(),
+                };
+                if (button(ui, "Click me", btn).clicked) clicks++;
             });
         });
     });
@@ -71,62 +68,64 @@ int main() {
 }
 ```
 
-## 3. CSS Flexbox Cookbook
+## Layout Cookbook
 
-Think directly in **CSS Flexbox** with **order-independent fluent setters**:
+`Style` uses order-independent fluent setters modeled directly after CSS Flexbox and Grid.
 
-| CSS Concept | Laque Equivalent |
+| CSS Property | Laque Equivalent |
 |---|---|
-| `display: flex; flex-direction: row` | `ui.row(style, [&] { ... })` or `Style{}.row()` |
-| `display: flex; flex-direction: column` | `ui.col(style, [&] { ... })` or `Style{}.col()` |
-| `flex-direction: row-reverse` | `Style{}.rowReverse()` |
-| `flex-direction: column-reverse` | `Style{}.colReverse()` |
-| `flex-wrap: wrap` | `.wrapItems()` (works on both `Row` and `Col`) |
-| `flex-wrap: wrap-reverse` | `.wrapReverse()` |
-| `flex-grow: 1` / `flex-shrink: 0` | `.flexGrow(1)` / `.flexShrink(0)` (or `.fixed()`) |
-| `flex-basis: 120px / 50% / auto` | `.basisPx(120)` / `.basisPct(0.5f)` / `.basisAuto()` |
+| `display: flex; flex-direction: row` | `ui.row(style, fn)` or `Style{}.row()` |
+| `display: flex; flex-direction: column` | `ui.col(style, fn)` or `Style{}.col()` |
+| `flex-direction: row-reverse` / `column-reverse` | `.rowReverse()` / `.colReverse()` |
+| `flex-wrap: wrap` / `wrap-reverse` | `.wrapItems()` / `.wrapReverse()` |
+| `flex-grow` / `flex-shrink` / `flex-basis` | `.flexGrow(g)` / `.flexShrink(s)` / `.basisPx(v)` |
 | `flex: 1 0 200px` | `.flex(1.0f, 0.0f, Size::px(200))` |
 | `flex: auto` / `none` / `initial` | `.flexAuto()` / `.flexNone()` / `.flexInitial()` |
 | `order: 2` | `.order(2)` |
 | `width: 240px; height: 100%` | `Style{}.width(240).growH()` |
-| `width: fit-content` | default (`Size::fit()`) |
-| `aspect-ratio: 16 / 9` | `.aspectRatio(16.0f / 9.0f)` (resolves `w -> h` and `h -> w`) |
-| `padding: 12px 16px` | `.padXY(16, 12)` |
-| `margin: 8px 12px` | `.mXY(12, 8)` / `.mTRBL(t, r, b, l)` / `.mTop(v)` |
-| `margin-left: auto` / `margin: auto` | `.mAutoLeft()` / `.mAutoX()` / `.mAutoY()` / `.mAuto()` |
-| `gap: 8px` | `.spaced(8)` |
-| `row-gap: 12px; column-gap: 8px` | `.gaps(12, 8)` or `.rowGap(12).colGap(8)` |
-| `justify-content: flex-start / center / flex-end` | `.justifyStart()` / `.justifyCenter()` / `.justifyEnd()` |
-| `justify-content: space-between / around / evenly` | `.between()` / `.around()` / `.evenly()` |
-| `align-items: start / center / end / stretch / baseline` | `.alignStart()` / `.alignMid()` / `.alignEnd()` / `.stretch()` / `.baseline()` |
-| `align-self: auto / start / center / end / stretch / baseline` | `.selfAuto()` / `.selfStart()` / `.selfCenter()` / `.selfEnd()` / `.selfStretch()` / `.selfBaseline()` |
-| `align-content: space-between` | `.alignContent(AlignContent::Between)` |
-| `overflow-y: auto` / `overflow-x: auto` / `both` | `ui.scroll(...)` / `ui.scrollX(...)` / `ui.scrollXY(...)` |
-| `position: absolute; top: 8px; right: 12px` | `.pinTop(8).pinRight(12)` |
-| `position: absolute; inset: 16px` | `.insetAll(16, z)` or `.insetTRBL(t, r, b, l, z)` |
-| `position: absolute; inset: 0; margin: auto` | `.insetAll(0).size(240, 140).mAuto()` |
-| `position: absolute; left: x; top: y; z-index: 4` | `.absolute(x, y, 4)` (layers `>= 2` reparent to root portal) |
+| `aspect-ratio: 16 / 9` | `.aspectRatio(16.0f / 9.0f)` |
+| `padding: 12px 16px` | `.padXY(16, 12)` / `.padTRBL(t, r, b, l)` |
+| `margin: auto` / `margin-left: auto` | `.mAuto()` / `.mAutoX()` / `.mAutoY()` / `.mAutoLeft()` |
+| `gap: 8px` / `row-gap` / `column-gap` | `.spaced(8)` / `.gaps(rowG, colG)` |
+| `justify-content` | `.justifyStart()` / `.justifyCenter()` / `.between()` / `.around()` / `.evenly()` |
+| `align-items` | `.alignStart()` / `.alignMid()` / `.alignEnd()` / `.stretch()` / `.baseline()` |
+| `align-self` | `.selfAuto()` / `.selfStart()` / `.selfCenter()` / `.selfEnd()` / `.selfStretch()` |
+| `align-content` | `.alignContent(AlignContent::Between)` |
+| `overflow-y` / `overflow-x` / both | `ui.scroll(...)` / `ui.scrollX(...)` / `ui.scrollXY(...)` |
+| `position: absolute; inset` | `.insetAll(v, z)` / `.insetTRBL(t, r, b, l, z)` / `.pinTop()` / `.pinRight()` |
+| `position: sticky; top: 0` | `.stickyTopPx(0)` (also `Bottom`, `Left`, `Right`) |
+| `display: grid; grid-template-columns: repeat(3, 1fr)` | `Style{}.grid(3)` |
+| `grid-template-columns: repeat(auto-fit, minmax(160px, 1fr))` | `Style{}.gridAutoFit(160)` |
+| `grid-template-columns: 200px 1fr 2fr` | `ui.gridBox(style, colsSpan, rowsSpan, fn)` |
+| `grid-column: span 2; grid-row: span 2` | `.span(2, 2)` / `.gridArea(col, row, cSpan, rSpan)` |
+| `outline: 2px solid color; outline-offset: 3px` | `.outline(2, color, 3)` / `.focusRing(color)` |
+| `text-shadow: 0 2px #000` | `TextStyle{}.shadow(0, 2, Color::black(0.6f))` |
+| `display: none` | `.displayNone()` |
+| `visibility: hidden` | `.hidden()` |
+| `pointer-events: none` | `.noPointer()` |
+| Squircle corners | `.round(14).squircle(0.6f)` |
+| Layer blend mode | `.blendMode(BlendMode::Additive \| Screen \| Multiply \| Overlay)` |
 
-Key CSS Flexbox details:
-- **`grow` / `shrink` iterative freeze:** when a child hits `minSize` or `maxSize`, remaining space or deficit is redistributed accurately among unfrozen siblings. Fractional `grow` sums `< 1.0` reserve only that fraction of free space.
-- **`margin: auto`:** absorbs free space before `justifyContent` on the main axis and overrides `alignItems`/`alignSelf` on the cross axis.
-- **No `min-width: auto` surprises:** default minimum size is `0`, so flex children shrink cleanly unless you specify `minSize(...)`.
-- **`AlignContent` default:** defaults to `Start` for predictable desktop wrapping; pass `.alignContent(AlignContent::Stretch)` or `Between` when you want multi-line spacing.
+Key solver behavior:
 
-## 4. Recipes
+- **Iterative freeze:** when a flex item hits `minSize` or `maxSize`, remaining space or deficit redistributes across unfrozen siblings. Fractional `grow` sums under `1.0` claim only that fraction of free space.
+- **`margin: auto`:** absorbs free space before `justifyContent` on the main axis and overrides `alignItems` on the cross axis.
+- **Zero default minimum:** flex items shrink cleanly without `min-width: auto` surprises unless you set `minSize(...)`.
+- **`AlignContent` default:** defaults to `Start` for predictable desktop wrapping; pass `AlignContent::Stretch` or `Between` when you want multi-line expansion.
+- **Display vs. visibility:** `Display::None` skips both layout and drawing; `Visibility::Hidden` keeps the box in layout while skipping drawing and hit-testing; `PointerEvents::None` keeps visuals while passing input through.
 
-### Application Shell (Header + Sidebar + Workspace + Status Bar)
+## Common Patterns
+
+### Application Shell
 
 ```cpp
-using namespace laque;
-
 ui.col(Style{}.grow().fill(t.bg), [&] {
     ui.row(Style{}.growW().height(40).padXY(14, 0).alignMid().spaced(10)
         .fill(t.surface).bdr(Border::bottom(1, t.border)), [&] {
         ui.text("My App", TextStyle{}.sz(13).wt(Weight::SemiBold).col(t.text));
-        button(ui, "Run", ButtonStyle{ .variant = BtnVariant::Primary, .icon = Icon::Play });
+        button(ui, "Run", ButtonStyle{ .variant = BtnVariant::Primary });
         ui.box(Style{}.size(1, 1).mAutoLeft());
-        ui.text("v0.3", TextStyle{}.sz(11).col(t.muted));
+        ui.text("v0.4", TextStyle{}.sz(11).col(t.muted));
     });
 
     ui.row(Style{}.grow(), [&] {
@@ -137,104 +136,87 @@ ui.col(Style{}.grow().fill(t.bg), [&] {
             });
         });
         ui.col(Style{}.grow().padAll(20), [&] {
-            // main view
+            // workspace content
         });
-    });
-
-    ui.row(Style{}.growW().height(24).padXY(12, 0).alignMid()
-        .fill(t.surface).bdr(Border::top(1, t.border)), [&] {
-        ui.text("Ready", TextStyle{}.sz(11).col(t.muted));
     });
 });
 ```
 
-### Multi-line Tags, Reversed Bars & Baseline Headers
+### Vector Art & Custom Canvas
+
+`ui.canvas(...)` executes during `endFrame()`, after layout resolves. Capture local values by value (`[accent]`), never by stack reference.
 
 ```cpp
-ui.row(Style{}.growW().wrapItems().gaps(6, 8).alignContent(AlignContent::Start), [&] {
-    for (Str tag : tags) {
-        ui.box(Style{}.padXY(10, 4).pill().fill(t.surface).bdr(1, t.border).flexGrow(0), [&] {
-            ui.text(tag, TextStyle{}.sz(11.5f).col(t.text));
-        });
-    }
-});
-
-ui.row(Style{}.growW().baseline().spaced(8), [&] {
-    ui.text("42.8", TextStyle{}.sz(28).wt(Weight::Bold).col(t.text));
-    ui.text("FPS", TextStyle{}.sz(12).col(t.muted));
-    ui.box(Style{}.size(6, 6).pill().fill(t.accent).selfCenter().mAutoLeft());
-});
-```
-
-### Vector Art via `ui.canvas`, `Path` & `emitBezier`
-
-```cpp
-ui.canvas("badge-art", Style{}.size(64, 64).fixed(),
-    [accent](Context& dui, Rect ar, Rect cl, Vec4 cr, u8 ly) {
+ui.canvas("badge", Style{}.size(64, 64).fixed(),
+    [accent](Context& dui, Rect r, Rect clip, Vec4 cr, u8 ly) {
         Path shape;
-        shape.moveTo(ar.cx(), ar.y + 8)
-            .cubicTo({ ar.right() - 6, ar.y + 20 }, { ar.right() - 10, ar.bottom() - 12 }, { ar.cx(), ar.bottom() - 6 })
-            .cubicTo({ ar.x + 10, ar.bottom() - 12 }, { ar.x + 6, ar.y + 20 }, { ar.cx(), ar.y + 8 })
-            .close();
-        shape.fillGrad(dui, { ar.cx(), ar.y }, { ar.cx(), ar.bottom() },
-            accent.lighten(0.18f), accent.darken(0.12f), cl, ly, cr);
-        dui.emitBezier({ ar.x + 8, ar.bottom() - 10 }, { ar.cx() - 8, ar.y + 12 },
-            { ar.cx() + 8, ar.bottom() - 12 }, { ar.right() - 8, ar.y + 10 },
+        shape.roundedRect(r, 12.0f, 6);
+        shape.fillGrad(dui, { r.cx(), r.y }, { r.cx(), r.bottom() },
+            accent.lighten(0.18f), accent.darken(0.12f), clip, ly, cr);
+        dui.emitBezier({ r.x + 8, r.bottom() - 10 }, { r.cx() - 8, r.y + 12 },
+            { r.cx() + 8, r.bottom() - 12 }, { r.right() - 8, r.y + 10 },
             2.0f, Color::white(0.75f), 20, ly);
     });
 ```
 
-### Built-in Shaders, Tables, Command Palettes & OS Helpers
+### Shortcuts, Accessibility, State & Multi-Window
 
 ```cpp
-ShaderPack fx;
-fx.init(ui);
-fx.draw(ui, "hero", FxKind::Aurora, Style{}.grow().round(14),
-    fx::makeTintParams(t.accent, Color::hex(0x8B7CF6), 1.0f, 1.0f));
+// Scoped shortcuts (bare keys are suppressed while text input is focused)
+auto palKey = Shortcut::fromString("Ctrl+Shift+P");
+if (ui.shortcut(hashId("cmdPalette"), palKey, ShortcutScope::Window))
+    paletteOpen = true;
 
-if (button(ui, "Open Docs").clicked) ui.openUrl("https://github.com/quatermeow/Laque");
-if (button(ui, "Choose Folder").clicked) {
-    Str folder = ui.pickFolderDialog("Select Project Root");
-    if (!folder.empty()) ui.revealPath(folder);
-}
+// Opt-in accessibility tree (auto-enabled on Windows when WM_GETOBJECT fires)
+ui.setA11yEnabled(true);
+
+// INI state persistence
+ui.stateStore().setInt("sidebar.width", 260);
+ui.stateStore().saveToFile("layout.ini");
+
+// Secondary OS window hosted by the same App
+WindowDesc wd{ .title = "Inspector", .width = 420, .height = 560 };
+WindowId sec = app.createWindow(wd, [](Context& wui) {
+    wui.col(Style{}.grow().padAll(16), [&] {
+        wui.text("Detached tool window");
+    });
+});
 ```
 
-### Glass Modal Overlay with Backdrop Blur
+### Glass Modal Overlay
 
 ```cpp
 if (paletteOpen) {
+    auto glass = BlurStyle::darkGlass(20).live();
     ui.overlay(3, Color::rgba(0, 0, 0, 120), [&] {
         ui.col(Style{}.width(560).padAll(12).spaced(8).round(14)
-            .fill(t.glass).glass(BlurStyle::darkGlass(20).live()).bdr(1, t.borderStrong)
+            .fill(t.glass).glass(glass).bdr(1, t.borderStrong)
             .shd(Shadow::drop(0, 24, 48, 0, Color::rgba(0, 0, 0, 165)))
             .rim(t.rim).clipped(), [&] {
-            input(ui, "cmd-search", query, InputStyle{ .placeholder = "Type a command..." });
+            inputEx(ui, "cmd-search", query,
+                InputExtStyle{ .placeholder = "Type a command..." });
         });
     }, &paletteOpen);
 }
 ```
 
-### Embedding Inside an Existing Game or Engine Loop
+### Embedding Inside an Existing Engine Loop
 
 ```cpp
-laque::Context ui(platform, renderer, textEngine);
+Context ui(platform, renderer, textEngine);
 ui.beginFrame(width, height, dpiScale, dt);
 buildMyUi(ui);
 ui.endFrame();
-// Submit ui.drawList() to renderer.render(ui.drawList())
+renderer.render(ui.drawList());
 ```
 
-## 5. AI-Agent Design Rules
+### Working Notes
 
-1. **Follow a 4px spacing scale** (`4`, `6`, `8`, `10`, `12`, `16`, `20`, `24`).
-2. **Use native CSS Flexbox fluent setters:** `.rowReverse()`, `.colReverse()`, `.wrapItems()`, `.wrapReverse()`, `.flexGrow()`, `.flexShrink()`, `.flexBasis()`, `.order()`, `.gaps(rowG, colG)`, `.alignSelf()`, `.alignContent()`, `.baseline()`, `.mAutoLeft()`, `.insetTRBL()`, `.pinRight()`.
-3. **Build hierarchy through surface steps** (`t.bg` → `t.surfaceAlt` → `t.surface` → `t.elevated`) and subtle `1px` hairlines instead of heavy outlines around every panel.
-4. **Add top rim highlights on floating glass panels:** pair `.shd(Shadow::drop(...))` with `.rim(t.rim)` and `.glass(BlurStyle::darkGlass(...))`.
-5. **Match nested radii:** outer shell `12px` → inner well `10px` → cards `8px` → controls `5–6px`.
-6. **Maintain typography restraint:** titles `18–20px SemiBold`, labels `12.5–13px Regular/Medium`, metadata `11–11.5px`.
-7. **Keep footers/tabs outside `ui.scroll(...)`** so scrolled content never paints over persistent navigation controls.
-8. **Pass stable string or hashed IDs** for stateful controls and repeated rows.
-9. **Use `.clipped()` on rounded containers** with inner lists or custom artwork.
-10. **Capture by value inside `ui.canvas(...)`:** callbacks execute during `endFrame()` after layout finishes, so never capture local stack variables by reference.
-11. **Exact `sRGB` colors:** all five GPU backends use the exact piecewise `IEC 61966-2-1` curve, so `Color::hex(0x181725)` renders as `#181725` with zero manual gamma compensation. For recessed tracks in dark mode, prefer dark translucent fills (`Color::rgba(0, 0, 0, 72..96)`).
-12. **Never call widgets as methods on `Context` or invent ImGui calls:** use free functions in `laque::` with Flexbox containers (`ui.row`, `ui.col`, `ui.scroll`, `ui.scrollX`, `ui.scrollXY`, `ui.overlay`).
+- All five GPU backends apply the exact piecewise `IEC 61966-2-1` `sRGB` curve, so `Color::hex(0x181725)` renders as `#181725` with no manual gamma compensation.
+- For recessed dark-mode tracks, prefer dark translucent fills (`Color::rgba(0, 0, 0, 72..96)`).
+- Pass stable string or hashed IDs to stateful controls and repeated rows.
+- `Span<T>` stores `.ptr` and `.count`. `Color::fromHsv(hDeg, s, v, a)` takes `hDeg` in `0..360` and `s, v, a` in `0..1`.
+
+---
+
+<p align="center"><a href="../../README.md">← README</a> &nbsp;·&nbsp; Next: <a href="api.md">API Reference →</a></p>

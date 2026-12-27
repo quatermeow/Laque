@@ -1,6 +1,7 @@
 #include "core/str.h"
 #include <widgets.h>
 #include <cmath>
+#include <cstdio>
 
 namespace laque {
 
@@ -26,6 +27,7 @@ bool toggle(Context& ui, Id id, bool& value, Str label, const ToggleStyle& style
     Radius trackRad = style.radius >= 0.0f ? Radius::all(style.radius) : Radius::pill();
     Radius knobRad = style.knobRadius >= 0.0f ? Radius::all(style.knobRadius) : Radius::pill();
 
+    ui.setA11y(id, A11yRole::Toggle, label, value ? "On" : "Off", value, true, false);
     Response r = ui.row(id, Style{}.spaced(8.0f).alignMid().clickable(), [&] {
         ui.row(Style{}.size(w, h).padAll(pad).alignMid().fixed()
             .fill(track).round(trackRad).bdr(bdr)
@@ -59,6 +61,7 @@ bool checkbox(Context& ui, Id id, bool& value, Str label) {
     Color bdrCol = value ? t.accent : Color::lerpOklab(t.border, t.borderStrong, hv);
     Color checkCol = t.accentText;
 
+    ui.setA11y(id, A11yRole::CheckBox, label, value ? "Checked" : "Unchecked", value, true, false);
     Response r = ui.row(id, Style{}.spaced(8.0f).alignMid().clickable(), [&] {
         ui.row(Style{}.size(15.0f, 15.0f).center().fixed()
             .fill(bg).round(4.0f).bdr(1.0f, bdrCol), [&] {
@@ -97,6 +100,11 @@ bool slider(Context& ui, Id id, f32& value, f32 minV, f32 maxV, f32 width, const
     Color dotAct = style.activeDotColor.visible() ? style.activeDotColor : flBg;
     Color dotIdle = style.idleDotColor.visible() ? style.idleDotColor : trBg;
 
+    char a11yBuf[32];
+    if (ui.a11yEnabled()) {
+        std::snprintf(a11yBuf, sizeof(a11yBuf), "%.2f", value);
+        ui.setA11y(id, A11yRole::Slider, {}, a11yBuf);
+    }
     Response r = ui.row(id, Style{}.size(w, rowH).alignMid().fixed().clickable(), [&] {
         ui.box(Style{}.growW().height(trackH).fill(trBg).round(trackRad), [&] {
             if (style.showFill && frac > 0.002f) {
@@ -198,6 +206,8 @@ bool input(Context& ui, Id id, std::string& text, const InputStyle& style) {
     }
 
     bool foc = ui.focused(id);
+    if (foc) ui.setTextInputFocused(true);
+    ui.setA11y(id, A11yRole::TextInput, style.placeholder, text);
     f32 hv = ui.hoverAnim(id);
     f32 fa = ui.focusAnim(id);
     bool changed = false;

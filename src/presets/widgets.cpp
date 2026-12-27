@@ -78,6 +78,7 @@ Response button(Context& ui, Id id, Str label, const ButtonStyle& style) {
     box.cursor = style.disabled ? Cursor::Arrow : Cursor::Hand;
     box.opacity = style.disabled ? 0.42f : 1.0f;
 
+    ui.setA11y(id, A11yRole::Button, label, {}, false, false, style.disabled);
     return ui.row(id, box, [&] {
         if (style.icon != Icon::None) {
             ui.icon(style.icon, style.iconSize, fg);
@@ -108,6 +109,7 @@ Response iconButton(Context& ui, Id id, Icon glyph, f32 size, f32 iconSize, bool
     if (av > 0.01f) bg = t.activeBg;
     Color col = fg.visible() ? fg : Color::lerpOklab(active ? t.text : t.muted, t.text, hv);
 
+    ui.setA11y(id, A11yRole::Button, {}, active ? "1" : "0", active, true, false);
     return ui.row(id, Style{}.size(size, size).fixed().center()
         .fill(bg).round(radius).clickable(), [&] {
         ui.icon(glyph, iconSize, col);
@@ -155,6 +157,7 @@ TabResult tab(Context& ui, Id id, Str label, const TabStyle& style) {
     Border bdr = style.active ? Border::right(1.0f, t.border) : Border::trbl(0.0f, 1.0f, 1.0f, 0.0f, t.border);
 
     bool closeClicked = false;
+    ui.setA11y(id, A11yRole::Tab, label, {}, style.active, true, false);
     Response r = ui.row(id, Style{}.height(style.h).padTRBL(0.0f, 8.0f, 0.0f, 12.0f)
         .spaced(7.0f).alignMid().fixed().fill(bg).bdr(bdr).clickable(), [&] {
         if (style.icon != Icon::None) {

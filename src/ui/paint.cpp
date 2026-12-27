@@ -1,5 +1,6 @@
 #include "ui/internal.h"
 #include "core/str.h"
+#include "layout/common.h"
 #include <cmath>
 
 namespace laque {
@@ -82,143 +83,6 @@ void emitShaderRaw(ContextImpl& ctx, const ShaderCall& call, u8 layer) {
     bk.cmds.push_back(cmd);
 }
 
-void emitStyledTextSpans(ContextImpl& ctx, Span<const TextSpan> spans, Vec2 pos, const TextStyle& style, Rect clip, Vec4 clipRad, u8 layer) {
-    if (!ctx.text || spans.count == 0) return;
-    f32 asc = ctx.text->ascent(style);
-    f32 lineH = ctx.text->lineHeight(style);
-    f32 cx = std::floor(pos.x + 0.5f);
-    f32 cy = std::floor(pos.y + 0.5f);
-    f32 startX = cx;
-    f32 boost = ctx.theme.dark ? 1.02f : 0.88f;
-
-    auto decoLine = [&](f32 x0, f32 x1, f32 y, f32 th, u32 col) {
-        if (x1 <= x0 + 0.5f) return;
-        QuadInst q{};
-        q.x = x0; q.y = std::floor(y); q.w = x1 - x0; q.h = th;
-        q.clipX = clip.x; q.clipY = clip.y; q.clipW = clip.w; q.clipH = clip.h;
-        q.clipRadTL = clipRad.x; q.clipRadTR = clipRad.y; q.clipRadBR = clipRad.z; q.clipRadBL = clipRad.w;
-        q.bg0 = col; q.bg1 = col; q.opacity = 1.0f; q.kind = QuadSolid;
-        emitQuadRaw(ctx, q, layer);
-    };
-    auto flushDeco = [&](f32 x0, f32 x1, f32 yBase, u32 col) {
-        f32 th = style.size >= 18.0f ? 1.5f : 1.0f;
-        if (style.underline) decoLine(x0, x1, yBase + asc + 2.0f, th, col);
-        if (style.strikethrough) decoLine(x0, x1, yBase + asc - style.size * 0.28f, th, col);
-    };
-
-    for (u32 si = 0; si < spans.count; ++si) {
-        const TextSpan& sp = spans[si];
-        u32 col = sp.color.pack();
-        Weight wt = sp.weight != Weight::Regular ? sp.weight : style.weight;
-        f32 segStart = cx;
-        size_t i = 0;
-        while (i < sp.text.size()) {
-            u32 cp = utf8Decode(sp.text, i);
-            if (cp == '\r') continue;
-            if (cp == '\n') {
-                flushDeco(segStart, cx, cy, col);
-                cx = startX; segStart = startX; cy += lineH;
-                continue;
-            }
-            if (cp == '\t') {
-                cx += ctx.text->glyphAdvance(' ', style.family, style.size, wt) * 4.0f;
-                continue;
-            }
-            GlyphInfo g = ctx.text->glyphStyled(cp, style.family, style.size, wt, style.italic);
-            if (g.valid && g.w > 0.0f && g.h > 0.0f) {
-                GlyphInst gi{};
-                gi.x = std::floor(cx + g.bearingX + 0.5f);
-                gi.y = std::floor(cy + asc - g.bearingY + 0.5f);
-                gi.w = g.w; gi.h = g.h;
-                gi.u0 = g.u0; gi.v0 = g.v0; gi.u1 = g.u1; gi.v1 = g.v1;
-                gi.clipX = clip.x; gi.clipY = clip.y; gi.clipW = clip.w; gi.clipH = clip.h;
-                gi.clipRadTL = clipRad.x; gi.clipRadTR = clipRad.y; gi.clipRadBR = clipRad.z; gi.clipRadBL = clipRad.w;
-                gi.color = col; gi.gammaBoost = boost; gi.emissive = style.emissive;
-                emitGlyphRaw(ctx, gi, layer);
-            }
-            cx += g.advance + style.tracking;
-        }
-        flushDeco(segStart, cx, cy, col);
-    }
-}
-
-void emitStyledText(ContextImpl& ctx, Str text, Vec2 pos, const TextStyle& style, Rect clip, Vec4 clipRad, u8 layer) {
-    if (text.empty()) return;
-    if (!style.wrap) {
-        if (style.ellipsis && clip.w > 8.0f && ctx.text) {
-            f32 avail = clip.right() - pos.x;
-            TextMetrics m = ctx.text->measure(text, style, 0.0f);
-            if (m.width > avail && avail > 12.0f) {
-                f32 ellW = ctx.text->measure("...", style, 0.0f).width;
-                size_t p = 0;
-                f32 w = 0.0f;
-                size_t cut = 0;
-                while (p < text.size()) {
-                    size_t next = p;
-                    u32 cp = utf8Decode(text, next);
-                    f32 adv = ctx.text->glyphAdvance(cp, style.family, style.size, style.weight) + style.tracking;
-                    if (w + adv + ellW > avail) break;
-                    w += adv;
-                    cut = next;
-                    p = next;
-                }
-                std::string tmp(text.substr(0, cut));
-                tmp.append("...");
-                TextSpan sp{ tmp, style.color, style.weight };
-                emitStyledTextSpans(ctx, { &sp, 1 }, pos, style, clip, clipRad, layer);
-                return;
-            }
-        }
-        TextSpan sp{ text, style.color, style.weight };
-        emitStyledTextSpans(ctx, { &sp, 1 }, pos, style, clip, clipRad, layer);
-        return;
-    }
-
-    f32 lineH = ctx.text ? ctx.text->lineHeight(style) : style.size * style.lineHeight;
-    f32 maxW = clip.right() - pos.x;
-    if (maxW < 24.0f) maxW = 24.0f;
-    size_t i = 0;
-    f32 cy = pos.y;
-    while (i < text.size()) {
-        size_t lineStart = i;
-        size_t lastSpace = std::string_view::npos;
-        f32 w = 0.0f;
-        while (i < text.size()) {
-            size_t next = i;
-            u32 cp = utf8Decode(text, next);
-            if (cp == '\n') {
-                TextSpan sp{ text.substr(lineStart, i - lineStart), style.color, style.weight };
-                emitStyledTextSpans(ctx, { &sp, 1 }, { pos.x, cy }, style, clip, clipRad, layer);
-                i = next;
-                cy += lineH;
-                lineStart = i;
-                w = 0.0f;
-                lastSpace = std::string_view::npos;
-                continue;
-            }
-            if (cp == ' ') lastSpace = i;
-            f32 adv = ctx.text ? ctx.text->glyphAdvance(cp, style.family, style.size, style.weight) : style.size * 0.55f;
-            if (w > 0.0f && w + adv > maxW) {
-                size_t end = lastSpace != std::string_view::npos ? lastSpace : i;
-                TextSpan sp{ text.substr(lineStart, end - lineStart), style.color, style.weight };
-                emitStyledTextSpans(ctx, { &sp, 1 }, { pos.x, cy }, style, clip, clipRad, layer);
-                i = (lastSpace != std::string_view::npos) ? lastSpace + 1 : end;
-                cy += lineH;
-                lineStart = i;
-                w = 0.0f;
-                lastSpace = std::string_view::npos;
-                continue;
-            }
-            w += adv + style.tracking;
-            i = next;
-        }
-        if (lineStart < text.size()) {
-            TextSpan sp{ text.substr(lineStart, text.size() - lineStart), style.color, style.weight };
-            emitStyledTextSpans(ctx, { &sp, 1 }, { pos.x, cy }, style, clip, clipRad, layer);
-        }
-    }
-}
-
 namespace {
 
 QuadInst makeBaseQuad(Rect r, Rect clip, Vec4 clipRad, const Style& st, f32 opacity, f32 dpi) {
@@ -237,6 +101,7 @@ QuadInst makeBaseQuad(Rect r, Rect clip, Vec4 clipRad, const Style& st, f32 opac
     q.blurSat = st.blurSat; q.blurGrain = st.blurGrain;
     q.blurBright = st.blurBright; q.blurContrast = st.blurContrast;
     q.blurVibrancy = st.blurVibrancy; q.blurTintMix = st.blurTintMix;
+    q.cornerSmooth = st.cornerSmooth;
     return q;
 }
 
@@ -248,14 +113,46 @@ f32 blurFracForRadius(f32 radius) {
 
 }
 
-void ContextImpl::emitTree(u32 idx, Rect clip, Vec4 clipRad, f32 parentOpacity) {
+void ContextImpl::emitTree(u32 idx, Rect clip, Vec4 clipRad, f32 parentOpacity, Rect stickyView, Rect parentFlowRect, bool inScroll) {
     if (idx == kInvalidIndex) return;
     LayoutNode& n = tree.get(idx);
+    if (n.style.display == Display::None) return;
+    if (inScroll && n.style.pos == Position::Sticky) {
+        f32 dx = 0.0f, dy = 0.0f;
+        if (n.style.hasStickyTop) {
+            f32 lim = parentFlowRect.bottom() - n.rectH;
+            f32 target = clampf(stickyView.y + n.style.stickyTop, n.rectY, lim > n.rectY ? lim : n.rectY);
+            dy = target - n.rectY;
+        } else if (n.style.hasStickyBottom) {
+            f32 lim = parentFlowRect.y;
+            f32 target = clampf(stickyView.bottom() - n.style.stickyBottom - n.rectH, lim < n.rectY ? lim : n.rectY, n.rectY);
+            dy = target - n.rectY;
+        }
+        if (n.style.hasStickyLeft) {
+            f32 lim = parentFlowRect.right() - n.rectW;
+            f32 target = clampf(stickyView.x + n.style.stickyLeft, n.rectX, lim > n.rectX ? lim : n.rectX);
+            dx = target - n.rectX;
+        } else if (n.style.hasStickyRight) {
+            f32 lim = parentFlowRect.x;
+            f32 target = clampf(stickyView.right() - n.style.stickyRight - n.rectW, lim < n.rectX ? lim : n.rectX, n.rectX);
+            dx = target - n.rectX;
+        }
+        if (dx != 0.0f) shiftSubtreeX(tree, idx, dx);
+        if (dy != 0.0f) shiftSubtreeY(tree, idx, dy);
+        if ((dx != 0.0f || dy != 0.0f) && n.id != kNoId) {
+            Rect moved{ n.rectX, n.rectY, n.rectW, n.rectH };
+            if (WidgetState* sws = states.find(n.id)) sws->rect = moved;
+            for (DebugNodeInfo& di : debugNodes) {
+                if (di.id == n.id) { di.rect = moved; break; }
+            }
+        }
+    }
     Rect r = { n.rectX, n.rectY, n.rectW, n.rectH };
     f32 op = parentOpacity * n.style.opacity;
     u8 layer = n.layer;
 
-    if (n.id != kNoId && (n.style.interactive || n.style.caption || n.style.scrollX || n.style.scrollY)) {
+    bool isHidden = (n.style.visibility == Visibility::Hidden);
+    if (!isHidden && n.style.pointer != PointerEvents::None && n.id != kNoId && (n.style.interactive || n.style.caption || n.style.scrollX || n.style.scrollY)) {
         HitEntry h{};
         h.id = n.id;
         h.rect = r;
@@ -271,7 +168,7 @@ void ContextImpl::emitTree(u32 idx, Rect clip, Vec4 clipRad, f32 parentOpacity) 
         hits.push_back(h);
     }
 
-    if (op <= 0.002f) return;
+    if (op <= 0.002f || isHidden) return;
 
     if (n.kind == NodeKind::Icon) {
         emitIconGeometry(*this, n.icon, r, n.iconColor.mulAlpha(op), clip, clipRad, layer);
@@ -296,9 +193,9 @@ void ContextImpl::emitTree(u32 idx, Rect clip, Vec4 clipRad, f32 parentOpacity) 
         return;
     }
 
-    bool useGroupLayer = n.style.groupLayer && n.style.opacity < 0.999f;
+    bool useGroupLayer = (n.style.groupLayer && n.style.opacity < 0.999f) || n.style.blend != BlendMode::Normal;
     f32 drawOp = useGroupLayer ? 1.0f : op;
-    if (useGroupLayer) emitPushLayerRaw(*this, op, layer);
+    if (useGroupLayer) emitPushLayerRaw(*this, op, layer, static_cast<u8>(n.style.blend));
 
     bool visible = !intersectRect(r, clip).empty() || n.style.shadow.visible();
     if (visible && !r.empty()) {
@@ -417,6 +314,24 @@ void ContextImpl::emitTree(u32 idx, Rect clip, Vec4 clipRad, f32 parentOpacity) 
             iq.emissive = 0.0f;
             emitQuadRaw(*this, iq, layer);
         }
+
+        if (n.style.outlineWidth > 0.001f && n.style.outlineColor.visible()) {
+            f32 expand = n.style.outlineOffset + n.style.outlineWidth;
+            Rect oRect{ r.x - expand, r.y - expand, r.w + expand * 2.0f, r.h + expand * 2.0f };
+            Style ost = n.style;
+            ost.radius = Radius::trbl(
+                n.style.radius.tl > 0.0f ? n.style.radius.tl + expand : 0.0f,
+                n.style.radius.tr > 0.0f ? n.style.radius.tr + expand : 0.0f,
+                n.style.radius.br > 0.0f ? n.style.radius.br + expand : 0.0f,
+                n.style.radius.bl > 0.0f ? n.style.radius.bl + expand : 0.0f);
+            QuadInst oq = makeBaseQuad(oRect, clip, clipRad, ost, drawOp, dpi);
+            oq.kind = QuadSolid;
+            oq.bg0 = 0u; oq.bg1 = 0u;
+            oq.bdrT = oq.bdrR = oq.bdrB = oq.bdrL = n.style.outlineWidth;
+            oq.borderColor = n.style.outlineColor.pack();
+            oq.emissive = 0.0f;
+            emitQuadRaw(*this, oq, layer);
+        }
     }
 
     Rect childClip = clip;
@@ -433,34 +348,52 @@ void ContextImpl::emitTree(u32 idx, Rect clip, Vec4 clipRad, f32 parentOpacity) 
         clipStack.pop_back();
     }
 
+    bool isScroll = n.style.scrollX || n.style.scrollY;
+    Rect nextSticky = isScroll ? r : stickyView;
+    bool nextInScroll = inScroll || isScroll;
+    bool hasStickyChild = false;
     for (u32 c = n.firstChild; c != kInvalidIndex; c = tree.get(c).nextSibling) {
-        emitTree(c, childClip, childClipRad, useGroupLayer ? 1.0f : op);
+        if (tree.get(c).style.pos == Position::Sticky) { hasStickyChild = true; continue; }
+        emitTree(c, childClip, childClipRad, useGroupLayer ? 1.0f : op, nextSticky, r, nextInScroll);
+    }
+    if (hasStickyChild) {
+        for (u32 c = n.firstChild; c != kInvalidIndex; c = tree.get(c).nextSibling) {
+            if (tree.get(c).style.pos == Position::Sticky) {
+                emitTree(c, childClip, childClipRad, useGroupLayer ? 1.0f : op, nextSticky, r, nextInScroll);
+            }
+        }
     }
 
     bool hasVBar = n.style.scrollY && n.contentH > r.h + 1.0f && r.h > 24.0f;
     bool hasHBar = n.style.scrollX && n.contentW > r.w + 1.0f && r.w > 24.0f;
-    u32 barCol = (theme.dark ? Color::rgba(255, 255, 255, 42) : Color::rgba(15, 23, 42, 42)).pack();
-    auto drawBar = [&](Rect tr) {
+    WidgetState* barWs = (hasVBar || hasHBar) && n.id != kNoId ? states.find(n.id) : nullptr;
+    auto drawBar = [&](Rect tr, f32 hot) {
         Style tst{}; tst.radius = Radius::pill();
         QuadInst sq = makeBaseQuad(tr, childClip, Vec4{}, tst, drawOp, dpi);
-        sq.bg0 = barCol; emitQuadRaw(*this, sq, layer);
+        u8 alpha = static_cast<u8>(lerpf(42.0f, 118.0f, hot));
+        sq.bg0 = (theme.dark ? Color::rgba(255, 255, 255, alpha) : Color::rgba(15, 23, 42, alpha)).pack();
+        emitQuadRaw(*this, sq, layer);
     };
     if (hasVBar) {
+        f32 hot = barWs ? barWs->barAnimV : 0.0f;
         f32 trackH = r.h - 8.0f - (hasHBar ? 8.0f : 0.0f);
         if (trackH > 12.0f) {
+            f32 thick = lerpf(4.0f, 7.0f, hot);
             f32 thumbH = clampf((r.h / n.contentH) * trackH, 24.0f, trackH);
             f32 maxS = n.contentH - r.h;
             f32 thumbY = r.y + 4.0f + (maxS > 0.0f ? n.scrollY / maxS : 0.0f) * (trackH - thumbH);
-            drawBar({ r.right() - 7.0f, thumbY, 4.0f, thumbH });
+            drawBar({ r.right() - thick - 3.0f, thumbY, thick, thumbH }, hot);
         }
     }
     if (hasHBar) {
+        f32 hot = barWs ? barWs->barAnimH : 0.0f;
         f32 trackW = r.w - 8.0f - (hasVBar ? 8.0f : 0.0f);
         if (trackW > 12.0f) {
+            f32 thick = lerpf(4.0f, 7.0f, hot);
             f32 thumbW = clampf((r.w / n.contentW) * trackW, 24.0f, trackW);
             f32 maxS = n.contentW - r.w;
             f32 thumbX = r.x + 4.0f + (maxS > 0.0f ? n.scrollX / maxS : 0.0f) * (trackW - thumbW);
-            drawBar({ thumbX, r.bottom() - 7.0f, thumbW, 4.0f });
+            drawBar({ thumbX, r.bottom() - thick - 3.0f, thumbW, thick }, hot);
         }
     }
     if (useGroupLayer) emitPopLayerRaw(*this, layer);

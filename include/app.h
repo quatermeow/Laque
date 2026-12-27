@@ -23,6 +23,10 @@ struct AppConfig {
     Backend backend = Backend::Auto;
 };
 
+using WindowId = u32;
+constexpr WindowId kMainWindow = 0;
+constexpr WindowId kNoWindow = 0xFFFFFFFFu;
+
 class App {
 public:
     App();
@@ -38,6 +42,18 @@ public:
     Platform& platform();
     Renderer& renderer();
     Backend activeBackend() const;
+
+    WindowId createWindow(const WindowDesc& desc, const std::function<void(Context&)>& build = {});
+    bool destroyWindow(WindowId id);
+    bool hasWindow(WindowId id) const;
+    u32 windowCount() const;
+    WindowId focusedWindow() const;
+    Context* windowContext(WindowId id);
+    Platform* windowPlatform(WindowId id);
+    Renderer* windowRenderer(WindowId id);
+    void setWindowBuild(WindowId id, const std::function<void(Context&)>& build);
+    bool renderWindow(WindowId id, const std::function<void(Context&)>& build);
+    bool renderWindow(WindowId id);
 
     void renderFrame(const std::function<void(Context&)>& build);
     bool captureFrame(const std::function<void(Context&)>& build, Str path);

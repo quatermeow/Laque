@@ -3,56 +3,6 @@
 
 namespace laque {
 
-namespace {
-
-const char* keyName(Key k) {
-    switch (k) {
-    case Key::None: return "None";
-    case Key::Escape: return "Esc";
-    case Key::Enter: return "Enter";
-    case Key::Tab: return "Tab";
-    case Key::Backspace: return "Bksp";
-    case Key::Delete: return "Del";
-    case Key::Space: return "Space";
-    case Key::Insert: return "Ins";
-    case Key::Home: return "Home";
-    case Key::End: return "End";
-    case Key::PageUp: return "PgUp";
-    case Key::PageDown: return "PgDn";
-    case Key::Left: return "Left";
-    case Key::Right: return "Right";
-    case Key::Up: return "Up";
-    case Key::Down: return "Down";
-    case Key::Ctrl: return "Ctrl";
-    case Key::F1: return "F1";
-    case Key::F2: return "F2";
-    case Key::F3: return "F3";
-    case Key::F4: return "F4";
-    case Key::F5: return "F5";
-    case Key::F6: return "F6";
-    case Key::F7: return "F7";
-    case Key::F8: return "F8";
-    case Key::F9: return "F9";
-    case Key::F10: return "F10";
-    case Key::F11: return "F11";
-    case Key::F12: return "F12";
-    default: break;
-    }
-    static char ch[2] = {};
-    u16 v = static_cast<u16>(k);
-    if (v >= static_cast<u16>(Key::A) && v <= static_cast<u16>(Key::Z)) {
-        ch[0] = static_cast<char>('A' + (v - static_cast<u16>(Key::A)));
-        return ch;
-    }
-    if (v >= static_cast<u16>(Key::D0) && v <= static_cast<u16>(Key::D9)) {
-        ch[0] = static_cast<char>('0' + (v - static_cast<u16>(Key::D0)));
-        return ch;
-    }
-    return "Key";
-}
-
-}
-
 bool toggle(Context& ui, Str label, bool& value, const ToggleStyle& style) {
     return toggle(ui, ui.makeId(label), value, label, style);
 }
@@ -153,7 +103,7 @@ bool keybind(Context& ui, Id id, Key& key, u8& mods, Str label) {
         } else {
             for (u16 k = static_cast<u16>(Key::Enter); k <= static_cast<u16>(Key::F12); ++k) {
                 Key cand = static_cast<Key>(k);
-                if (cand == Key::Ctrl) continue;
+                if (cand == Key::Ctrl || cand == Key::Shift || cand == Key::Alt || cand == Key::Super) continue;
                 if (ui.keyPressed(cand, ui.modifiers())) {
                     key = cand;
                     mods = ui.modifiers();
@@ -168,12 +118,10 @@ bool keybind(Context& ui, Id id, Key& key, u8& mods, Str label) {
     char buf[64];
     if (listening) {
         std::snprintf(buf, sizeof(buf), "Press key...");
+    } else if (key == Key::None) {
+        std::snprintf(buf, sizeof(buf), "None");
     } else {
-        std::string tmp;
-        if (hasMod(mods, ModCtrl)) tmp += "Ctrl+";
-        if (hasMod(mods, ModShift)) tmp += "Shift+";
-        if (hasMod(mods, ModAlt)) tmp += "Alt+";
-        tmp += keyName(key);
+        std::string tmp = formatShortcut(key, mods);
         std::snprintf(buf, sizeof(buf), "%s", tmp.c_str());
     }
 

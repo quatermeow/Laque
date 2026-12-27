@@ -7,13 +7,13 @@
 #include <context.h>
 #include <draw.h>
 #include <theme.h>
+#include <deque>
 #include <string>
 #include <vector>
 
 namespace laque {
 
 constexpr u8 kMaxLayers = 6;
-constexpr u32 kMaxNodes = 16384;
 
 struct AnimTrack {
     f32 value = 0.0f;
@@ -56,6 +56,9 @@ struct WidgetState {
     f32 hoverAnim = 0.0f;
     f32 activeAnim = 0.0f;
     f32 focusAnim = 0.0f;
+    Id scrollParent = kNoId;
+    f32 barAnimV = 0.0f;
+    f32 barAnimH = 0.0f;
     u32 lastFrame = 0;
 };
 
@@ -120,7 +123,6 @@ struct ContextImpl {
     BloomConfig bloom{};
     Arena arena{ 262144 };
     NodeTree tree{};
-    LayoutNode* nodeStorage = nullptr;
 
     FlatMap<WidgetState> states;
     FlatMap<AnimTrack> anims;
@@ -172,6 +174,18 @@ struct ContextImpl {
     bool keyDownState[128] = {};
     bool keyPressedState[128] = {};
     bool keyPressedWithMods[128] = {};
+    bool keyConsumedState[128] = {};
+    ShortcutScope activeShortcutScope = ShortcutScope::Global;
+    ShortcutMap shortcutMap;
+    bool a11yEnabledFlag = false;
+    std::vector<A11yNode> a11yFrame;
+    std::vector<A11yNode> a11yPrev;
+    std::deque<std::string> a11yNames;
+    std::deque<std::string> a11yValues;
+    std::deque<std::string> a11yPrevNames;
+    std::deque<std::string> a11yPrevValues;
+    StateStore stateStore;
+    std::deque<std::string> uiEventLog;
 
     Id hoveredId = kNoId;
     Id pressedId = kNoId;
@@ -180,6 +194,11 @@ struct ContextImpl {
     Id doubleClickedId = kNoId;
     Id focusedId = kNoId;
     Id activeDragId = kNoId;
+    Id activeBarId = kNoId;
+    bool activeBarHoriz = false;
+    f32 activeBarGrab = 0.0f;
+    Id hoveredBarId = kNoId;
+    bool hoveredBarHoriz = false;
     Vec2 dragStartMouse = {};
     f32 dragStartVal = 0.0f;
     Cursor activeCursor = Cursor::Arrow;
@@ -205,12 +224,15 @@ struct ContextImpl {
     std::function<void()> dragPreviewFn;
     bool dragDropReady = false;
     std::vector<u32> windowOrder;
+    bool inspectEnabled = false;
+    std::vector<DebugNodeInfo> debugNodes;
+    std::vector<DebugNodeInfo> prevDebugNodes;
 
     void processFrameEvents();
     void updateHitTesting();
     void updateScrollInertia();
     void updateWidgetAnims();
-    void emitTree(u32 idx, Rect clip, Vec4 clipRad, f32 opacity);
+    void emitTree(u32 idx, Rect clip, Vec4 clipRad, f32 opacity, Rect stickyView = {}, Rect parentFlowRect = {}, bool inScroll = false);
     void flushBuckets();
     void pruneStaleState();
 };
@@ -220,7 +242,7 @@ void emitGlyphRaw(ContextImpl& ctx, const GlyphInst& g, u8 layer);
 void emitTriRaw(ContextImpl& ctx, const TriVert& a, const TriVert& b, const TriVert& c, u8 layer);
 void emitBlurRaw(ContextImpl& ctx, Rect r, f32 radius, u8 layer);
 void emitShaderRaw(ContextImpl& ctx, const ShaderCall& call, u8 layer);
-void emitPushLayerRaw(ContextImpl& ctx, f32 opacity, u8 layer);
+void emitPushLayerRaw(ContextImpl& ctx, f32 opacity, u8 layer, u8 blendMode = 0);
 void emitPopLayerRaw(ContextImpl& ctx, u8 layer);
 
 void emitIconGeometry(ContextImpl& ctx, Icon icon, Rect r, Color color, Rect clip, Vec4 clipRad, u8 layer);
@@ -229,5 +251,6 @@ void emitStyledText(ContextImpl& ctx, Str text, Vec2 pos, const TextStyle& style
 void emitStyledTextSpans(ContextImpl& ctx, Span<const TextSpan> spans, Vec2 pos, const TextStyle& style, Rect clip, Vec4 clipRad, u8 layer);
 Vec2 applyTransformStack(const ContextImpl& ctx, Vec2 p);
 void finalizeDragDrop(ContextImpl& ctx);
+void finalizeAccessibility(ContextImpl& ctx);
 
 }

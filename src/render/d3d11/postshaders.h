@@ -104,12 +104,13 @@ float4 psComposite(VSOut inp) : SV_Target {
 inline constexpr const char* kLayerCompShaderSrc = R"(
 cbuffer LayerCB : register(b0) {
     float opacity;
-    float lp0;
+    float blendMode;
     float lp1;
     float lp2;
 };
 
 Texture2D gLayer : register(t0);
+Texture2D gBase : register(t1);
 SamplerState gLinear : register(s0);
 
 struct VSOut {
@@ -118,7 +119,16 @@ struct VSOut {
 };
 
 float4 psLayerComp(VSOut inp) : SV_Target {
-    return gLayer.Sample(gLinear, inp.uv) * opacity;
+    float4 src = gLayer.Sample(gLinear, inp.uv) * opacity;
+    if (blendMode > 3.5) {
+        float4 dst = gBase.Sample(gLinear, inp.uv);
+        float3 s = clamp(src.rgb / max(src.a, 1e-4), 0.0, 1.0);
+        float3 d = clamp(dst.rgb, 0.0, 1.0);
+        float3 ov = lerp(2.0 * d * s, 1.0 - 2.0 * (1.0 - d) * (1.0 - s), step(0.5, d));
+        float3 rgb = lerp(d, ov, src.a);
+        return float4(rgb, max(dst.a, src.a));
+    }
+    return src;
 }
 )";
 

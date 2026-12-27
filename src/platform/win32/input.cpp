@@ -65,8 +65,13 @@ LRESULT handleWin32Message(Win32State& st, HWND hwnd, UINT msg, WPARAM wp, LPARA
         st.closed = true;
         return 0;
     case WM_DESTROY:
-        PostQuitMessage(0);
+        if (st.isPrimary) PostQuitMessage(0);
         return 0;
+    case WM_GETOBJECT:
+        if (static_cast<long>(lp) == static_cast<long>(0xFFFFFFFC)) {
+            return handleWin32GetObject(st, hwnd, wp, lp);
+        }
+        break;
     case WM_NCCALCSIZE:
         if (st.frameless && wp == TRUE) {
             if (IsZoomed(hwnd)) {

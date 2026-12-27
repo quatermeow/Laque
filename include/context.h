@@ -1,8 +1,11 @@
 #pragma once
 
+#include "a11y.h"
 #include "backend.h"
 #include "icons.h"
 #include "input.h"
+#include "shortcuts.h"
+#include "state.h"
 #include "style.h"
 #include "theme.h"
 #include <functional>
@@ -48,6 +51,17 @@ struct DragPayload {
     const void* data = nullptr;
     u32 size = 0;
     u64 value = 0;
+};
+
+struct DebugNodeInfo {
+    Id id = kNoId;
+    Rect rect = {};
+    Pad pad = {};
+    Margin margin = {};
+    Border border = {};
+    u8 layer = 0;
+    LayoutMode layout = LayoutMode::Flex;
+    Position pos = Position::Flow;
 };
 
 struct ContextImpl;
@@ -137,9 +151,47 @@ public:
     u8 modifiers() const;
     Span<const u32> textInputs() const;
 
+    void setShortcutScope(ShortcutScope scope);
+    ShortcutScope shortcutScope() const;
+    void setTextInputFocused(bool focused);
+    bool isTextInputFocused() const;
+    void consumeKey(Key key);
+    bool isKeyConsumed(Key key) const;
+    bool shortcut(Key key, u8 mods = ModNone, ShortcutScope scope = ShortcutScope::Global, bool allowInText = false);
+    bool shortcut(const Shortcut& sc, ShortcutScope scope = ShortcutScope::Global, bool allowInText = false);
+    bool shortcut(Id id, const Shortcut& sc, ShortcutScope scope = ShortcutScope::Global, bool allowInText = false);
+    void registerShortcut(Id id, const Shortcut& sc, ShortcutScope scope = ShortcutScope::Global,
+        Str label = {}, bool allowInText = false);
+    bool shortcutTriggered(Id id);
+    ShortcutMap& shortcuts();
+    const ShortcutMap& shortcuts() const;
+
+    void setA11yEnabled(bool enabled);
+    bool a11yEnabled() const;
+    void setA11y(Id id, A11yRole role, Str name = {}, Str value = {},
+        bool checked = false, bool hasChecked = false, bool disabled = false);
+    Span<const A11yNode> a11yNodes() const;
+    bool findA11yNode(Id id, A11yNode& out) const;
+    bool a11yFocusedNode(A11yNode& out) const;
+
+    StateStore& stateStore();
+    const StateStore& stateStore() const;
+    void logEvent(Str text);
+    u32 eventLogCount() const;
+    Str eventLogItem(u32 idx) const;
+    void clearEventLog();
+    void virtualListVar(Id id, i32 count, f32 estItemH, const Style& style,
+        const std::function<f32(i32)>& heightFn, const std::function<void(i32)>& rowFn);
+    void virtualListVar(Str key, i32 count, f32 estItemH, const Style& style,
+        const std::function<f32(i32)>& heightFn, const std::function<void(i32)>& rowFn);
+
     ScrollState scrollState(Id id) const;
     void setScrollY(Id id, f32 y);
     void setScrollX(Id id, f32 x);
+    void scrollIntoView(Id id, f32 padding = 8.0f);
+    void setInspectorEnabled(bool enabled);
+    bool inspectorEnabled() const;
+    bool inspectPoint(Vec2 pt, DebugNodeInfo& out) const;
 
     void setCursor(Cursor c);
     void setPlatform(Platform* p);
@@ -224,6 +276,7 @@ public:
     void popOpacity();
     void withOpacity(f32 opacity, const std::function<void()>& fn);
     f32 currentOpacity() const;
+    void withBlendMode(BlendMode mode, const std::function<void()>& fn);
 
     void pushDisabled(bool disabled);
     void popDisabled();
@@ -261,6 +314,10 @@ public:
     Response col(Str key, const Style& style, const Fn& children = {});
     Response col(const Style& style, const Fn& children = {});
 
+    Response gridBox(Id id, const Style& style, Span<const GridTrack> cols, Span<const GridTrack> rows, const Fn& children = {});
+    Response gridBox(Str key, const Style& style, Span<const GridTrack> cols, Span<const GridTrack> rows, const Fn& children = {});
+    Response gridBox(const Style& style, Span<const GridTrack> cols, Span<const GridTrack> rows, const Fn& children = {});
+
     Response scroll(Id id, const Style& style, const Fn& children);
     Response scroll(Str key, const Style& style, const Fn& children);
     Response scrollX(Id id, const Style& style, const Fn& children);
@@ -281,6 +338,8 @@ public:
     void divider(bool vertical = false, f32 thickness = 1.0f, Color color = Color::transparent());
 
     void text(Str value, const TextStyle& style = {});
+    void textf(const TextStyle& style, const char* fmt, ...);
+    void textf(const char* fmt, ...);
     void richText(Span<const TextSpan> spans, const TextStyle& style = {});
     void icon(Icon glyph, f32 size = 16.0f, Color color = Color::transparent());
     Response image(Id id, TextureId tex, const Style& style = {}, ImageFit fit = ImageFit::Cover, Color tint = Color::white());

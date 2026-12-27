@@ -355,15 +355,24 @@ bool selectable(Context& ui, Id id, bool& selected, Str label, f32 height = 24.0
 bool selectable(Context& ui, Str key, bool& selected, Str label, f32 height = 24.0f, Icon icon = Icon::None);
 bool radioButton(Context& ui, Id id, bool active, Str label);
 bool radioGroup(Context& ui, Id id, i32& selected, Span<const Str> items, bool horizontal = false);
+bool radioGroup(Context& ui, Str key, i32& selected, Span<const Str> items, bool horizontal = false);
 bool listBox(Context& ui, Id id, i32& selected, Span<const Str> items, f32 height = 140.0f, Str filter = {});
+bool listBox(Context& ui, Str key, i32& selected, Span<const Str> items, f32 height = 140.0f, Str filter = {});
 bool collapsingHeader(Context& ui, Id id, Str title, bool& open, const Context::Fn& body);
+bool collapsingHeader(Context& ui, Str title, bool& open, const Context::Fn& body);
 bool sliderInt(Context& ui, Id id, i32& value, i32 minV, i32 maxV, f32 width = 180.0f, const SliderStyle& style = {});
+bool sliderInt(Context& ui, Str key, i32& value, i32 minV, i32 maxV, f32 width = 180.0f, const SliderStyle& style = {});
 bool sliderAngle(Context& ui, Id id, f32& deg, f32 minDeg = -180.0f, f32 maxDeg = 180.0f, f32 width = 180.0f);
+bool sliderAngle(Context& ui, Str key, f32& deg, f32 minDeg = -180.0f, f32 maxDeg = 180.0f, f32 width = 180.0f);
 bool sliderVec2(Context& ui, Id id, Vec2& value, f32 minV, f32 maxV);
+bool sliderVec2(Context& ui, Str key, Vec2& value, f32 minV, f32 maxV);
 bool inputInt(Context& ui, Id id, i32& value, i32 step = 1);
+bool inputInt(Context& ui, Str key, i32& value, i32 step = 1);
 bool inputFloat(Context& ui, Id id, f32& value, f32 step = 0.1f, const char* fmt = "%.2f");
+bool inputFloat(Context& ui, Str key, f32& value, f32 step = 0.1f, const char* fmt = "%.2f");
 void bulletText(Context& ui, Str text);
 bool textLink(Context& ui, Id id, Str label);
+bool textLink(Context& ui, Str label);
 void helpMarker(Context& ui, Str tipText);
 void flowGrid(Context& ui, f32 minColW, f32 gap, i32 count, const std::function<void(i32)>& itemFn);
 

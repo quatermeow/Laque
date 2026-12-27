@@ -55,7 +55,9 @@ struct NodeTree {
     u32 stack[128] = {};
     u32 stackTop = 0;
 
-    void reset(LayoutNode* storage, u32 capacity);
+    void reset();
+    void release();
+    bool ensureCapacity(u32 needed);
     u32 allocNode(Id id, NodeKind kind, const Style& style);
     u32 push(Id id, NodeKind kind, const Style& style);
     void pop();
@@ -68,5 +70,10 @@ void measureWidths(NodeTree& tree, TextEngine& text, Arena& arena, u32 idx);
 void measureHeights(NodeTree& tree, TextEngine& text, Arena& arena, u32 idx);
 void arrangeWidths(NodeTree& tree, Arena& arena, u32 idx, f32 x, f32 availW);
 void arrangeHeights(NodeTree& tree, Arena& arena, u32 idx, f32 y, f32 availH);
+
+void measureGridWidths(NodeTree& tree, Arena& arena, u32 idx);
+void measureGridHeights(NodeTree& tree, Arena& arena, u32 idx);
+void arrangeGridWidths(NodeTree& tree, Arena& arena, u32 idx, f32 innerX, f32 innerW);
+void arrangeGridHeights(NodeTree& tree, Arena& arena, u32 idx, f32 innerY, f32 innerH);
 
 }

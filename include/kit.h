@@ -71,7 +71,16 @@ struct TableState {
     i32 selectedRow = -1;
     bool sortChanged = false;
     bool rowActivated = false;
+    i32 frozenCols = 0;
+    i32 resizingCol = -1;
+    i32 draggingCol = -1;
+    bool colMenuOpen = false;
+    Vec2 colMenuPos = {};
+    f32 resizeStartMouseX = 0.0f;
+    f32 resizeStartW = 0.0f;
     std::vector<f32> widths;
+    std::vector<i32> colOrder;
+    std::vector<bool> hidden;
 };
 
 void table(Context& ui, Str key, Span<const TableColumn> cols, i32 rowCount, f32 rowH,
@@ -158,5 +167,6 @@ struct DonutSlice {
 void donutChart(Context& ui, Str key, Span<const DonutSlice> slices, f32 size = 128.0f, Str centerText = {});
 bool rangeSlider(Context& ui, Str key, f32& lo, f32& hi, f32 minV, f32 maxV, f32 width = 220.0f);
 bool knob(Context& ui, Str key, f32& value, f32 minV, f32 maxV, f32 size = 54.0f, Str title = {}, const char* fmt = "%.2f");
+void liveInspector(Context& ui, bool& open);
 
 }

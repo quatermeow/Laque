@@ -124,6 +124,7 @@ struct D3D11State {
     ID3D11RenderTargetView* layerRtv[kMaxLayerDepth] = {};
     ID3D11ShaderResourceView* layerSrv[kMaxLayerDepth] = {};
     f32 layerOpacity[kMaxLayerDepth] = {};
+    u8 layerBlend[kMaxLayerDepth] = {};
     u32 layerDepth = 0;
     bool externalMode = false;
 
@@ -148,6 +149,9 @@ struct D3D11State {
 
     ID3D11BlendState* blendPremul = nullptr;
     ID3D11BlendState* blendAdditive = nullptr;
+    ID3D11BlendState* blendScreen = nullptr;
+    ID3D11BlendState* blendMultiply = nullptr;
+    ID3D11BlendState* blendReplace = nullptr;
     ID3D11RasterizerState* raster = nullptr;
     ID3D11DepthStencilState* depthOff = nullptr;
     ID3D11SamplerState* linearClamp = nullptr;
@@ -188,7 +192,7 @@ void clearD3D11Emissive(D3D11State& st);
 void runD3D11Bloom(D3D11State& st, const BloomConfig& cfg);
 
 void bindD3D11MainTargets(D3D11State& st);
-void pushD3D11Layer(D3D11State& st, f32 opacity);
+void pushD3D11Layer(D3D11State& st, f32 opacity, u8 blendMode = 0);
 void popD3D11Layer(D3D11State& st);
 void releaseD3D11Layers(D3D11State& st);
 

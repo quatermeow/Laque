@@ -18,7 +18,18 @@ void Context::emitQuad(const QuadInst& q, u8 layer) {
         Vec4 cr = currentClipRad();
         out.clipX = cl.x; out.clipY = cl.y; out.clipW = cl.w; out.clipH = cl.h;
         out.clipRadTL = cr.x; out.clipRadTR = cr.y; out.clipRadBR = cr.z; out.clipRadBL = cr.w;
+    } else if (!m_impl->clipStack.empty()) {
+        Rect cl = currentClip();
+        Vec4 cr = currentClipRad();
+        bool hasOutRad = out.clipRadTL > 0.0f || out.clipRadTR > 0.0f || out.clipRadBR > 0.0f || out.clipRadBL > 0.0f;
+        bool hasStackRad = cr.x > 0.0f || cr.y > 0.0f || cr.z > 0.0f || cr.w > 0.0f;
+        if (!hasOutRad && hasStackRad) {
+            Rect inter = intersectRect({ out.clipX, out.clipY, out.clipW, out.clipH }, cl);
+            out.clipX = inter.x; out.clipY = inter.y; out.clipW = inter.w; out.clipH = inter.h;
+            out.clipRadTL = cr.x; out.clipRadTR = cr.y; out.clipRadBR = cr.z; out.clipRadBL = cr.w;
+        }
     }
+    out.opacity *= currentOpacity();
     emitQuadRaw(*m_impl, out, layer);
 }
 

@@ -106,6 +106,8 @@ Response editor(Context& ui, Id id, EditorState& state, const EditorStyle& style
     bool changed = false;
     bool foc = ui.focused(id);
     if (foc) {
+        ui.setTextInputFocused(true);
+        ui.setA11y(id, A11yRole::TextInput, "Editor", {});
         state.blinkTime += ui.deltaTime();
         ui.requestRedraw();
 

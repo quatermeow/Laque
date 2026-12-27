@@ -32,7 +32,11 @@ constexpr int kLeaveNotify = 8;
 constexpr int kFocusIn = 9;
 constexpr int kFocusOut = 10;
 constexpr int kConfigureNotify = 22;
+constexpr int kSelectionRequest = 30;
+constexpr int kSelectionNotify = 31;
 constexpr int kClientMessage = 33;
+constexpr XAtom kXA_ATOM = 4;
+constexpr unsigned long kCurrentTime = 0;
 
 constexpr unsigned int kShiftMask = 1u << 0;
 constexpr unsigned int kControlMask = 1u << 2;
@@ -73,6 +77,18 @@ struct XClientMessageEventRaw {
     XID window; XAtom messageType; int format; long l[5];
 };
 
+struct XSelectionRequestEventRaw {
+    int type; unsigned long serial; int sendEvent; XDisplay* display;
+    XID owner; XID requestor; XAtom selection; XAtom target;
+    XAtom property; unsigned long time;
+};
+
+struct XSelectionEventRaw {
+    int type; unsigned long serial; int sendEvent; XDisplay* display;
+    XID requestor; XAtom selection; XAtom target;
+    XAtom property; unsigned long time;
+};
+
 struct X11Api {
     void* lib = nullptr;
     XDisplay* (*openDisplay)(const char*) = nullptr;
@@ -101,6 +117,12 @@ struct X11Api {
     int (*defineCursor)(XDisplay*, XID, XCursor) = nullptr;
     int (*freeCursor)(XDisplay*, XCursor) = nullptr;
     int (*sendEvent)(XDisplay*, XID, int, long, XEventRaw*) = nullptr;
+    int (*setSelectionOwner)(XDisplay*, XAtom, XID, unsigned long) = nullptr;
+    XID (*getSelectionOwner)(XDisplay*, XAtom) = nullptr;
+    int (*convertSelection)(XDisplay*, XAtom, XAtom, XAtom, XID, unsigned long) = nullptr;
+    int (*changeProperty)(XDisplay*, XID, XAtom, XAtom, int, int, const unsigned char*, int) = nullptr;
+    int (*getWindowProperty)(XDisplay*, XID, XAtom, long, long, int, XAtom, XAtom*, int*, unsigned long*, unsigned long*, unsigned char**) = nullptr;
+    int (*xFree)(void*) = nullptr;
 
     template <typename T>
     void load(T& fn, const char* name) { fn = reinterpret_cast<T>(dlsym(lib, name)); }
@@ -135,6 +157,12 @@ struct X11Api {
         load(defineCursor, "XDefineCursor");
         load(freeCursor, "XFreeCursor");
         load(sendEvent, "XSendEvent");
+        load(setSelectionOwner, "XSetSelectionOwner");
+        load(getSelectionOwner, "XGetSelectionOwner");
+        load(convertSelection, "XConvertSelection");
+        load(changeProperty, "XChangeProperty");
+        load(getWindowProperty, "XGetWindowProperty");
+        load(xFree, "XFree");
         return openDisplay && closeDisplay && createSimpleWindow && nextEvent && pending;
     }
 
