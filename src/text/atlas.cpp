@@ -1,0 +1,46 @@
+#include "text/atlas.h"
+#include <cstring>
+
+namespace laque {
+
+GlyphAtlas::GlyphAtlas(u32 width, u32 height)
+    : m_width(width), m_height(height), m_pixels(static_cast<size_t>(width) * height, 0) {
+    m_dirty = true;
+}
+
+void GlyphAtlas::reset() {
+    std::memset(m_pixels.data(), 0, m_pixels.size());
+    m_penX = 1;
+    m_penY = 1;
+    m_rowH = 0;
+    m_dirty = true;
+    m_wasReset = true;
+}
+
+AtlasRect GlyphAtlas::alloc(u32 w, u32 h) {
+    if (w == 0 || h == 0) return { 0, 0, 0, 0, true };
+    if (w + 2 > m_width || h + 2 > m_height) return {};
+    if (m_penX + w + 1 > m_width) {
+        m_penX = 1;
+        m_penY += m_rowH + 1;
+        m_rowH = 0;
+    }
+    if (m_penY + h + 1 > m_height) {
+        return {};
+    }
+    AtlasRect r{ m_penX, m_penY, w, h, true };
+    m_penX += w + 1;
+    if (h > m_rowH) m_rowH = h;
+    return r;
+}
+
+void GlyphAtlas::write(u32 x, u32 y, u32 w, u32 h, const u8* src, u32 srcStride) {
+    if (!src || x + w > m_width || y + h > m_height) return;
+    for (u32 row = 0; row < h; ++row) {
+        u8* dst = m_pixels.data() + static_cast<size_t>(y + row) * m_width + x;
+        std::memcpy(dst, src + static_cast<size_t>(row) * srcStride, w);
+    }
+    m_dirty = true;
+}
+
+}
