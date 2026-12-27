@@ -33,6 +33,11 @@ void measureWidths(NodeTree& tree, TextEngine& text, u32 idx) {
     }
 
     if (n.kind == NodeKind::Text) {
+        if (n.textStyle.wrap) {
+            n.fitW = clampDim(0.0f, n.style.minW, n.style.maxW);
+            n.rectW = n.fitW;
+            return;
+        }
         std::string scratch;
         Str full = n.spans.count > 0 ? joinSpans(n.spans, scratch) : n.text;
         TextMetrics m = text.measure(full, n.textStyle, 0.0f);

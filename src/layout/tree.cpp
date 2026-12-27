@@ -19,7 +19,7 @@ u32 NodeTree::allocNode(Id id, NodeKind kind, const Style& style) {
     n.kind = kind;
     n.style = style;
     n.layer = style.layer;
-    bool isPortal = (style.pos == Position::Absolute && style.layer > 0 &&
+    bool isPortal = (style.pos == Position::Absolute && style.layer >= 2 &&
                      root != kInvalidIndex && stackTop > 0 &&
                      nodes[stack[stackTop - 1]].layer < style.layer);
     if (isPortal) {

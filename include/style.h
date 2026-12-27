@@ -1,5 +1,6 @@
 #pragma once
 
+#include "draw.h"
 #include "geom.h"
 
 namespace laque {
@@ -190,6 +191,15 @@ struct Style {
     Shadow shadow = {};
     Shadow insetShadow = {};
     f32 blur = 0.0f;
+    f32 blurSat = 1.0f;
+    f32 blurGrain = 0.012f;
+    f32 emissive = 0.0f;
+    f32 scaleX = 1.0f;
+    f32 scaleY = 1.0f;
+    f32 rotDeg = 0.0f;
+    TextureId imageTex = kNoTexture;
+    ImageFit imageFit = ImageFit::Cover;
+    Color imageTint = Color::white();
     bool clip = false;
     bool scrollX = false;
     bool scrollY = false;
@@ -225,6 +235,8 @@ struct Style {
     constexpr Style& absolute(f32 px, f32 py, u8 z = 0) { pos = Position::Absolute; x = px; y = py; layer = z; return *this; }
     constexpr Style& z(u8 l) { layer = l; return *this; }
     constexpr Style& fill(Color c) { bg = c; return *this; }
+    constexpr Style& fillV(Color top, Color bottom) { grad = Gradient::linear(90.0f, top, bottom); return *this; }
+    constexpr Style& fillH(Color left, Color right) { grad = Gradient::linear(0.0f, left, right); return *this; }
     constexpr Style& gradient(Gradient g) { grad = g; return *this; }
     constexpr Style& round(f32 r) { radius = Radius::all(r); return *this; }
     constexpr Style& round(Radius r) { radius = r; return *this; }
@@ -233,7 +245,22 @@ struct Style {
     constexpr Style& bdr(Border b) { border = b; return *this; }
     constexpr Style& shd(Shadow s) { shadow = s; return *this; }
     constexpr Style& rim(Color c) { insetShadow = Shadow::inset(0.0f, 1.0f, 0.0f, 0.0f, c); return *this; }
-    constexpr Style& glassBlur(f32 r) { blur = r; return *this; }
+    constexpr Style& glassBlur(f32 r, f32 sat = 1.15f, f32 grain = 0.012f) {
+        blur = r;
+        blurSat = sat;
+        blurGrain = grain;
+        return *this;
+    }
+    constexpr Style& glow(f32 intensity) { emissive = intensity; return *this; }
+    constexpr Style& scaled(f32 s) { scaleX = s; scaleY = s; return *this; }
+    constexpr Style& scaled(f32 sx, f32 sy) { scaleX = sx; scaleY = sy; return *this; }
+    constexpr Style& rotate(f32 deg) { rotDeg = deg; return *this; }
+    constexpr Style& image(TextureId tex, ImageFit fit = ImageFit::Cover, Color tint = Color::white()) {
+        imageTex = tex;
+        imageFit = fit;
+        imageTint = tint;
+        return *this;
+    }
     constexpr Style& clipped(bool v = true) { clip = v; return *this; }
     constexpr Style& scrollBoth() { scrollX = true; scrollY = true; clip = true; return *this; }
     constexpr Style& alpha(f32 a) { opacity = a; return *this; }
@@ -249,6 +276,7 @@ struct TextStyle {
     TextAlign align = TextAlign::Left;
     f32 lineHeight = 1.38f;
     f32 tracking = 0.0f;
+    f32 emissive = 0.0f;
     bool wrap = false;
     bool ellipsis = false;
 
@@ -259,6 +287,7 @@ struct TextStyle {
     constexpr TextStyle& mid() { align = TextAlign::Center; return *this; }
     constexpr TextStyle& right() { align = TextAlign::Right; return *this; }
     constexpr TextStyle& track(f32 t) { tracking = t; return *this; }
+    constexpr TextStyle& glow(f32 e) { emissive = e; return *this; }
     constexpr TextStyle& wrapped(bool v = true) { wrap = v; return *this; }
     constexpr TextStyle& trim(bool v = true) { ellipsis = v; return *this; }
 };

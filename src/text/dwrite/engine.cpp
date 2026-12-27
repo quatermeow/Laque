@@ -141,6 +141,9 @@ public:
         return { maxW, static_cast<f32>(lines) * lh, asc, desc, lh };
     }
 
+    bool loadFont(Str path, TextFamily slot) override {
+        return loadDWriteFontFile(m_st, path, slot);
+    }
     const u8* atlasData() const override { return m_st.atlas.data(); }
     u32 atlasWidth() const override { return m_st.atlas.width(); }
     u32 atlasHeight() const override { return m_st.atlas.height(); }

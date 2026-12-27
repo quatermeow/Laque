@@ -203,8 +203,10 @@ void tooltip(Context& ui, Str text, Rect anchor);
 void toast(Context& ui, Str title, Str detail, const ToastStyle& style = {});
 
 bool toggle(Context& ui, Str label, bool& value);
+bool toggle(Context& ui, Str label, bool& value, const ToggleStyle& style);
 bool checkbox(Context& ui, Str label, bool& value);
 bool slider(Context& ui, Str key, f32& value, f32 minV, f32 maxV, f32 width = 180.0f);
+bool slider(Context& ui, Str key, f32& value, f32 minV, f32 maxV, f32 width, const SliderStyle& style);
 bool input(Context& ui, Str key, std::string& text, const InputStyle& style = {});
 
 bool section(Context& ui, Id id, Str title, bool& open, const Context::Fn& body, const Context::Fn& trailing = {});
@@ -241,5 +243,23 @@ void menuSeparator(Context& ui);
 void contextMenu(Context& ui, Id id, bool& open, Vec2 pos, const Context::Fn& items);
 
 void sparkline(Context& ui, Span<const f32> values, f32 minV, f32 maxV, f32 height = 42.0f, Color stroke = Color::transparent(), Color fill = Color::transparent());
+
+struct ToastItem {
+    Str title = {};
+    Str detail = {};
+    Icon icon = Icon::Check;
+    Color accent = Color::transparent();
+    f32 progress = 1.0f;
+};
+
+bool combo(Context& ui, Str key, i32& selected, Span<const Str> items, const ComboStyle& style);
+bool multiCombo(Context& ui, Str key, bool* selected, Span<const Str> items, const ComboStyle& style);
+bool bannerSection(Context& ui, Str title, bool& open, const BannerStyle& style, const Context::Fn& body);
+bool dragFloat(Context& ui, Str key, f32& value, f32 speed, f32 minV, f32 maxV, const char* fmt, const DragStyle& style);
+bool modal(Context& ui, Str title, bool& open, const Context::Fn& body, f32 width = 440.0f);
+bool drawer(Context& ui, Str title, bool& open, bool rightSide, const Context::Fn& body, f32 width = 320.0f);
+bool keybind(Context& ui, Id id, Key& key, u8& mods, Str label = {});
+bool keybind(Context& ui, Str label, Key& key, u8& mods);
+void toastStack(Context& ui, Span<const ToastItem> items);
 
 }

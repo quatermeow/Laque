@@ -13,7 +13,9 @@ struct QuadInst {
     float gradX, gradY, gradMode, opacity;
     float shdOx, shdOy, shdBlur, shdSpread;
     float u0, v0, u1, v1;
-    uint kind, texId, pad0, pad1;
+    uint kind, texId;
+    float rotRad, scaleX, scaleY, emissive;
+    float blurSat, blurGrain;
 };
 
 cbuffer FrameCB : register(b0) {
@@ -21,6 +23,10 @@ cbuffer FrameCB : register(b0) {
     float viewH;
     float dpi;
     float time;
+    float mouseX;
+    float mouseY;
+    float fpad0;
+    float fpad1;
 };
 
 cbuffer DrawCB : register(b1) {
@@ -31,7 +37,9 @@ cbuffer DrawCB : register(b1) {
 };
 
 StructuredBuffer<QuadInst> gQuads : register(t0);
-Texture2D gBackdrop : register(t1);
+Texture2D gBackdropLo : register(t1);
+Texture2D gBackdropHi : register(t2);
+Texture2D gImage : register(t3);
 SamplerState gLinear : register(s0);
 
 struct VSOut {
@@ -39,6 +47,11 @@ struct VSOut {
     float2 localPos : TEXCOORD0;
     float2 boxPos : TEXCOORD1;
     nointerpolation uint idx : TEXCOORD2;
+};
+
+struct PSOut {
+    float4 color : SV_Target0;
+    float4 emissive : SV_Target1;
 };
 
 float3 srgbToLin(float3 c) {
@@ -95,6 +108,28 @@ float roundedBoxShadow(float2 lower, float2 upper, float2 pt, float sigma, float
     return value / max(sigma * 2.50662827, 0.0001);
 }
 
+float ignNoise(float2 p) {
+    return frac(52.9829189 * frac(dot(p, float2(0.06711056, 0.00583715))));
+}
+
+float2 toLocal(QuadInst q, float2 pt) {
+    float2 center = float2(q.x + q.w * 0.5, q.y + q.h * 0.5);
+    float2 d = pt - center;
+    float ca = cos(-q.rotRad);
+    float sa = sin(-q.rotRad);
+    float2 r = float2(d.x * ca - d.y * sa, d.x * sa + d.y * ca);
+    float sx = abs(q.scaleX) > 0.001 ? q.scaleX : 1.0;
+    float sy = abs(q.scaleY) > 0.001 ? q.scaleY : 1.0;
+    return r / float2(sx, sy) + float2(q.w * 0.5, q.h * 0.5);
+}
+
+PSOut makeOut(float4 col, float emissive) {
+    PSOut o;
+    o.color = col;
+    o.emissive = float4(col.rgb * emissive, col.a * (emissive > 0.001 ? 1.0 : 0.0));
+    return o;
+}
+
 VSOut vsMain(uint vid : SV_VertexID, uint rawIid : SV_InstanceID) {
     uint iid = rawIid + baseInst;
     QuadInst q = gQuads[iid];
@@ -111,21 +146,29 @@ VSOut vsMain(uint vid : SV_VertexID, uint rawIid : SV_InstanceID) {
         ox = q.shdOx;
         oy = q.shdOy;
     }
-    float2 p0 = float2(q.x + ox - pad, q.y + oy - pad);
-    float2 p1 = float2(q.x + q.w + ox + pad, q.y + q.h + oy + pad);
-    float2 pt = lerp(p0, p1, uv);
+    float2 halfBox = float2(q.w * 0.5 + pad, q.h * 0.5 + pad);
+    float2 local = (uv * 2.0 - 1.0) * halfBox;
+    local.x *= q.scaleX;
+    local.y *= q.scaleY;
+    float ca = cos(q.rotRad);
+    float sa = sin(q.rotRad);
+    float2 rot = float2(local.x * ca - local.y * sa, local.x * sa + local.y * ca);
+    float2 center = float2(q.x + q.w * 0.5 + ox, q.y + q.h * 0.5 + oy);
+    float2 pt = center + rot;
 
     VSOut o;
     o.pos = float4(pt.x / viewW * 2.0 - 1.0, 1.0 - pt.y / viewH * 2.0, 0.0, 1.0);
     o.localPos = pt;
-    o.boxPos = pt - float2(q.x, q.y);
+    o.boxPos = toLocal(q, pt);
     o.idx = iid;
     return o;
 }
 
-float4 psMain(VSOut inp) : SV_Target {
+PSOut psMain(VSOut inp) {
     QuadInst q = gQuads[inp.idx];
     float aa = 1.0 / max(dpi, 1.0);
+    float scaleAvg = max((abs(q.scaleX) + abs(q.scaleY)) * 0.5, 0.001);
+    float localAa = aa / scaleAvg;
 
     float2 clipHalf = float2(q.clipW, q.clipH) * 0.5;
     float2 clipP = inp.localPos - (float2(q.clipX, q.clipY) + clipHalf);
@@ -140,9 +183,9 @@ float4 psMain(VSOut inp) : SV_Target {
     float4 rad = min(float4(q.radTL, q.radTR, q.radBR, q.radBL), maxR);
     float avgR = (rad.x + rad.y + rad.z + rad.w) * 0.25;
     float dOuter = sdRoundBox(p, halfSize, rad);
-    float outerMask = clamp(0.5 - dOuter / max(aa, 0.001), 0.0, 1.0);
+    float outerMask = clamp(0.5 - dOuter / max(localAa, 0.001), 0.0, 1.0);
 
-    float hashNoise = (frac(sin(dot(inp.pos.xy, float2(12.9898, 78.233))) * 43758.5453) - 0.5) * 0.00018;
+    float dither = (ignNoise(inp.pos.xy) - 0.5) * 0.0028;
 
     if (q.kind == 1u) {
         float sigma = max(q.shdBlur * 0.42, 0.75);
@@ -151,7 +194,7 @@ float4 psMain(VSOut inp) : SV_Target {
         float a = roundedBoxShadow(lower, upper, inp.boxPos, sigma, min(avgR + q.shdSpread, maxR + q.shdSpread));
         float4 sc = unpackColor(q.shadowColor);
         float fa = clamp(a * sc.a * q.opacity * clipMask, 0.0, 1.0);
-        return float4(sc.rgb * fa, fa);
+        return makeOut(float4(sc.rgb * fa, fa), q.emissive);
     }
 
     if (q.kind == 2u) {
@@ -164,7 +207,7 @@ float4 psMain(VSOut inp) : SV_Target {
             float2 ih = (innerMax - innerMin) * 0.5;
             float2 ip = inp.boxPos - (innerMin + ih);
             float dIn = sdRoundBox(ip, ih, rad);
-            float inMask = clamp(0.5 - dIn / max(aa, 0.001), 0.0, 1.0);
+            float inMask = clamp(0.5 - dIn / max(localAa, 0.001), 0.0, 1.0);
             a = clamp(outerMask - inMask, 0.0, 1.0);
         } else {
             float sigma = max(q.shdBlur * 0.45, 0.5);
@@ -174,18 +217,54 @@ float4 psMain(VSOut inp) : SV_Target {
             a = outerMask * (1.0 - clamp(inside, 0.0, 1.0));
         }
         float fa = clamp(a * sc.a * q.opacity * clipMask, 0.0, 1.0);
-        return float4(sc.rgb * fa, fa);
+        return makeOut(float4(sc.rgb * fa, fa), q.emissive);
     }
 
     if (outerMask <= 0.001) discard;
 
     if (q.kind == 4u) {
         float2 uv = float2(inp.localPos.x / viewW, inp.localPos.y / viewH);
-        float3 blurred = gBackdrop.Sample(gLinear, uv).rgb;
+        float3 lo = gBackdropLo.Sample(gLinear, uv).rgb;
+        float3 hi = gBackdropHi.Sample(gLinear, uv).rgb;
+        float3 blurred = lerp(lo, hi, clamp(q.shdSpread, 0.0, 1.0));
+        float luma = dot(blurred, float3(0.2126, 0.7152, 0.0722));
+        blurred = max(lerp(float3(luma, luma, luma), blurred, q.blurSat), 0.0);
         float4 tint = unpackColor(q.bg0);
-        float3 col = lerp(blurred, tint.rgb, tint.a) + hashNoise * 0.5;
+        float grainAmt = q.blurGrain * 0.22 * sqrt(clamp(luma, 0.02, 1.0));
+        float grain = (ignNoise(inp.pos.xy) - 0.5) * grainAmt;
+        float3 col = lerp(blurred, tint.rgb, tint.a) + grain + dither * 0.35;
         float fa = outerMask * q.opacity * clipMask;
-        return float4(max(col, 0.0) * fa, fa);
+        return makeOut(float4(max(col, 0.0) * fa, fa), 0.0);
+    }
+
+    if (q.kind == 3u) {
+        float2 boxUv = clamp(inp.boxPos / max(float2(q.w, q.h), 1.0), 0.0, 1.0);
+        float2 imgUv = lerp(float2(q.u0, q.v0), float2(q.u1, q.v1), boxUv);
+        float4 texCol = gImage.Sample(gLinear, imgUv);
+        float4 tint = unpackColor(q.bg0);
+        float4 fill = float4(texCol.rgb * tint.rgb, texCol.a * tint.a);
+        float hasBdr = (q.bdrT + q.bdrR + q.bdrB + q.bdrL);
+        if (hasBdr > 0.001) {
+            float2 innerMin = float2(q.bdrL, q.bdrT);
+            float2 innerMax = float2(q.w - q.bdrR, q.h - q.bdrB);
+            float2 innerHalf = max((innerMax - innerMin) * 0.5, 0.0);
+            float2 innerP = inp.boxPos - (innerMin + innerHalf);
+            float4 innerRad = max(float4(
+                q.radTL - max(q.bdrT, q.bdrL),
+                q.radTR - max(q.bdrT, q.bdrR),
+                q.radBR - max(q.bdrB, q.bdrR),
+                q.radBL - max(q.bdrB, q.bdrL)), 0.0);
+            innerRad = min(innerRad, min(innerHalf.x, innerHalf.y));
+            float dInner = sdRoundBox(innerP, innerHalf, innerRad);
+            float innerMask = clamp(0.5 - dInner / max(localAa, 0.001), 0.0, 1.0);
+            float bdrMask = clamp(outerMask - innerMask, 0.0, 1.0);
+            float4 bc = unpackColor(q.borderColor);
+            float fillA = fill.a * innerMask * q.opacity * clipMask;
+            float bdrA = bc.a * bdrMask * q.opacity * clipMask;
+            return makeOut(float4(fill.rgb * fillA + bc.rgb * bdrA, clamp(fillA + bdrA, 0.0, 1.0)), q.emissive);
+        }
+        float fa = fill.a * outerMask * q.opacity * clipMask;
+        return makeOut(float4(fill.rgb * fa, fa), q.emissive);
     }
 
     float4 fill = unpackColor(q.bg0);
@@ -200,7 +279,7 @@ float4 psMain(VSOut inp) : SV_Target {
             t = clamp(length(norm) * 2.0, 0.0, 1.0);
         }
         fill = lerp(fill, c1, t);
-        fill.rgb = max(fill.rgb + hashNoise, 0.0);
+        fill.rgb = max(fill.rgb + dither, 0.0);
     }
 
     float hasBdr = (q.bdrT + q.bdrR + q.bdrB + q.bdrL);
@@ -216,7 +295,7 @@ float4 psMain(VSOut inp) : SV_Target {
             q.radBL - max(q.bdrB, q.bdrL)), 0.0);
         innerRad = min(innerRad, min(innerHalf.x, innerHalf.y));
         float dInner = sdRoundBox(innerP, innerHalf, innerRad);
-        float innerMask = clamp(0.5 - dInner / max(aa, 0.001), 0.0, 1.0);
+        float innerMask = clamp(0.5 - dInner / max(localAa, 0.001), 0.0, 1.0);
         float bdrMask = clamp(outerMask - innerMask, 0.0, 1.0);
 
         float4 bc = unpackColor(q.borderColor);
@@ -224,11 +303,11 @@ float4 psMain(VSOut inp) : SV_Target {
         float bdrA = bc.a * bdrMask * q.opacity * clipMask;
         float3 outRgb = fill.rgb * fillA + bc.rgb * bdrA;
         float outA = fillA + bdrA;
-        return float4(outRgb, clamp(outA, 0.0, 1.0));
+        return makeOut(float4(outRgb, clamp(outA, 0.0, 1.0)), q.emissive);
     }
 
     float fa = fill.a * outerMask * q.opacity * clipMask;
-    return float4(fill.rgb * fa, fa);
+    return makeOut(float4(fill.rgb * fa, fa), q.emissive);
 }
 )";
 
@@ -240,7 +319,7 @@ struct GlyphInst {
     float clipRad;
     uint color;
     float gammaBoost;
-    uint pad0;
+    float emissive;
 };
 
 cbuffer FrameCB : register(b0) {
@@ -248,6 +327,10 @@ cbuffer FrameCB : register(b0) {
     float viewH;
     float dpi;
     float time;
+    float mouseX;
+    float mouseY;
+    float fpad0;
+    float fpad1;
 };
 
 cbuffer DrawCB : register(b1) {
@@ -266,6 +349,11 @@ struct VSOut {
     float2 uv : TEXCOORD0;
     float2 localPos : TEXCOORD1;
     nointerpolation uint idx : TEXCOORD2;
+};
+
+struct PSOut {
+    float4 color : SV_Target0;
+    float4 emissive : SV_Target1;
 };
 
 float3 srgbToLin(float3 c) {
@@ -302,7 +390,7 @@ VSOut vsMain(uint vid : SV_VertexID, uint rawIid : SV_InstanceID) {
     return o;
 }
 
-float4 psMain(VSOut inp) : SV_Target {
+PSOut psMain(VSOut inp) {
     GlyphInst g = gGlyphs[inp.idx];
     float2 ch = float2(g.clipW, g.clipH) * 0.5;
     float2 cp = inp.localPos - (float2(g.clipX, g.clipY) + ch);
@@ -314,7 +402,11 @@ float4 psMain(VSOut inp) : SV_Target {
     cov = pow(max(cov, 0.0), 1.0 / max(g.gammaBoost, 0.25));
     float4 col = unpackColor(g.color);
     float a = cov * col.a * clipMask;
-    return float4(col.rgb * a, a);
+    float4 outCol = float4(col.rgb * a, a);
+    PSOut o;
+    o.color = outCol;
+    o.emissive = float4(outCol.rgb * g.emissive, outCol.a * (g.emissive > 0.001 ? 1.0 : 0.0));
+    return o;
 }
 )";
 
@@ -324,19 +416,18 @@ cbuffer FrameCB : register(b0) {
     float viewH;
     float dpi;
     float time;
-};
-
-cbuffer DrawCB : register(b1) {
-    uint baseInst;
-    uint dpad0;
-    uint dpad1;
-    uint dpad2;
+    float mouseX;
+    float mouseY;
+    float fpad0;
+    float fpad1;
 };
 
 struct VSIn {
     float2 pos : POSITION;
     uint color : COLOR;
     float4 clip : TEXCOORD0;
+    float4 clipRad : TEXCOORD1;
+    float emissive : TEXCOORD2;
 };
 
 struct VSOut {
@@ -344,10 +435,24 @@ struct VSOut {
     float4 color : COLOR;
     float2 localPos : TEXCOORD0;
     float4 clip : TEXCOORD1;
+    float4 clipRad : TEXCOORD2;
+    float emissive : TEXCOORD3;
+};
+
+struct PSOut {
+    float4 color : SV_Target0;
+    float4 emissive : SV_Target1;
 };
 
 float3 srgbToLin(float3 c) {
     return pow(max(c, 0.0), 2.2);
+}
+
+float sdRoundBox(float2 p, float2 b, float4 r) {
+    r.xy = (p.x > 0.0) ? r.yz : r.xw;
+    r.x = (p.y > 0.0) ? r.y : r.x;
+    float2 q = abs(p) - b + r.x;
+    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r.x;
 }
 
 VSOut vsMain(VSIn v) {
@@ -360,63 +465,26 @@ VSOut vsMain(VSIn v) {
     o.color = float4(srgbToLin(float3(r, g, b)), a);
     o.localPos = v.pos;
     o.clip = v.clip;
+    o.clipRad = v.clipRad;
+    o.emissive = v.emissive;
     return o;
 }
 
-float4 psMain(VSOut inp) : SV_Target {
-    if (inp.localPos.x < inp.clip.x || inp.localPos.y < inp.clip.y ||
-        inp.localPos.x > inp.clip.x + inp.clip.z || inp.localPos.y > inp.clip.y + inp.clip.w) {
-        discard;
-    }
-    return float4(inp.color.rgb * inp.color.a, inp.color.a);
-}
-)";
+PSOut psMain(VSOut inp) {
+    float2 ch = inp.clip.zw * 0.5;
+    float2 cp = inp.localPos - (inp.clip.xy + ch);
+    float4 cr = min(inp.clipRad, min(ch.x, ch.y));
+    float dClip = sdRoundBox(cp, ch, cr);
+    float aa = 1.0 / max(dpi, 1.0);
+    float clipMask = clamp(0.5 - dClip / max(aa, 0.001), 0.0, 1.0);
+    if (clipMask <= 0.001) discard;
 
-inline constexpr const char* kBlurShaderSrc = R"(
-cbuffer BlurCB : register(b0) {
-    float invW;
-    float invH;
-    float offset;
-    float pad;
-};
-
-Texture2D gSrc : register(t0);
-SamplerState gLinear : register(s0);
-
-struct VSOut {
-    float4 pos : SV_Position;
-    float2 uv : TEXCOORD0;
-};
-
-VSOut vsFull(uint vid : SV_VertexID) {
-    float2 p = float2((vid << 1) & 2, vid & 2);
-    VSOut o;
-    o.uv = p;
-    o.pos = float4(p.x * 2.0 - 1.0, 1.0 - p.y * 2.0, 0.0, 1.0);
+    float a = inp.color.a * clipMask;
+    float4 outCol = float4(inp.color.rgb * a, a);
+    PSOut o;
+    o.color = outCol;
+    o.emissive = float4(outCol.rgb * inp.emissive, outCol.a * (inp.emissive > 0.001 ? 1.0 : 0.0));
     return o;
-}
-
-float4 psDown(VSOut inp) : SV_Target {
-    float2 hp = float2(invW, invH) * offset;
-    float4 sum = gSrc.Sample(gLinear, inp.uv) * 4.0;
-    sum += gSrc.Sample(gLinear, inp.uv - hp);
-    sum += gSrc.Sample(gLinear, inp.uv + hp);
-    sum += gSrc.Sample(gLinear, inp.uv + float2(hp.x, -hp.y));
-    sum += gSrc.Sample(gLinear, inp.uv + float2(-hp.x, hp.y));
-    return sum * 0.125;
-}
-
-float4 psUp(VSOut inp) : SV_Target {
-    float2 hp = float2(invW, invH) * offset;
-    float4 sum = gSrc.Sample(gLinear, inp.uv + float2(-hp.x * 2.0, 0.0));
-    sum += gSrc.Sample(gLinear, inp.uv + float2(-hp.x, hp.y)) * 2.0;
-    sum += gSrc.Sample(gLinear, inp.uv + float2(0.0, hp.y * 2.0));
-    sum += gSrc.Sample(gLinear, inp.uv + float2(hp.x, hp.y)) * 2.0;
-    sum += gSrc.Sample(gLinear, inp.uv + float2(hp.x * 2.0, 0.0));
-    sum += gSrc.Sample(gLinear, inp.uv + float2(hp.x, -hp.y)) * 2.0;
-    sum += gSrc.Sample(gLinear, inp.uv + float2(0.0, -hp.y * 2.0));
-    sum += gSrc.Sample(gLinear, inp.uv + float2(-hp.x, -hp.y)) * 2.0;
-    return sum / 12.0;
 }
 )";
 

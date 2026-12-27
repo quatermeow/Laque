@@ -10,25 +10,27 @@ bool toggle(Context& ui, Id id, bool& value, Str label, const ToggleStyle& style
     f32 w = style.w != 34.0f ? style.w : 32.0f;
     f32 h = style.h != 18.0f ? style.h : 18.0f;
     f32 pad = style.knobPad;
-    Color offBg = style.trackBg.visible() ? style.trackBg : (t.dark ? Color::hex(0x2D2D35) : Color::hex(0xD6D6D2));
+    Color offBg = style.trackBg.visible() ? style.trackBg : (t.dark ? Color::rgba(255, 255, 255, 28) : Color::hex(0xD6D6D2));
     Color onBg = style.activeBg.visible() ? style.activeBg : t.accent;
     bool lightAccentOnDark = t.dark && !style.activeBg.visible() && onBg.r > 0.7f && onBg.g > 0.7f && onBg.b > 0.7f;
-    if (lightAccentOnDark) onBg = Color::hex(0x6E6E78);
+    if (lightAccentOnDark) onBg = Color::hex(0x747C8C);
     Color track = Color::lerpOklab(offBg, onBg, pos);
     f32 knobSz = h - pad * 2.0f;
     f32 travel = w - h;
-    Color kIdle = style.idleKnob.visible() ? style.idleKnob : Color::hex(0xE8E8EC);
+    Color kIdle = style.idleKnob.visible() ? style.idleKnob : Color::hex(0xF0F2F6);
     Color kAct = style.activeKnob.visible() ? style.activeKnob : Color::white();
     Color knobCol = Color::lerpOklab(kIdle, kAct, pos);
-    Border bdr = style.border.visible() ? Border::all(1.0f, style.border) : Border{};
+    Border bdr = style.border.visible() ? Border::all(1.0f, style.border)
+        : (t.dark ? Border::all(1.0f, Color::lerpOklab(Color::rgba(255, 255, 255, 30), onBg.withAlpha(0.65f), pos)) : Border{});
 
     Response r = ui.row(id, Style{}.spaced(8.0f).alignMid().clickable(), [&] {
         ui.row(Style{}.size(w, h).padAll(pad).alignMid().fixed()
-            .fill(track).pill().bdr(bdr), [&] {
+            .fill(track).pill().bdr(bdr)
+            .rim(t.dark ? Color::rgba(255, 255, 255, 26) : Color::transparent()), [&] {
             ui.box(Style{}.size(knobSz, knobSz)
                 .absolute(pad + pos * travel, pad)
                 .fill(knobCol).pill()
-                .shd(Shadow::drop(0.0f, 1.0f, 2.5f, 0.0f, Color::black(0.32f))));
+                .shd(Shadow::drop(0.0f, 1.5f, 4.0f, 0.0f, Color::black(0.42f))));
         });
         if (!label.empty()) {
             ui.text(label, TextStyle{}.sz(12.5f).col(t.text));
@@ -76,9 +78,9 @@ bool slider(Context& ui, Id id, f32& value, f32 minV, f32 maxV, f32 width, const
     bool changed = false;
 
     f32 w = style.w != 180.0f ? style.w : width;
-    f32 trackH = style.trackH != 4.0f ? style.trackH : 3.0f;
-    f32 knobSz = style.knobSize != 14.0f ? style.knobSize : 12.0f;
-    Color trBg = style.track.visible() ? style.track : (t.dark ? Color::hex(0x2E2E36) : Color::hex(0xDCDCD8));
+    f32 trackH = style.trackH != 4.0f ? style.trackH : 4.0f;
+    f32 knobSz = style.knobSize != 14.0f ? style.knobSize : 13.0f;
+    Color trBg = style.track.visible() ? style.track : (t.dark ? Color::rgba(255, 255, 255, 36) : Color::hex(0xDCDCD8));
     Color flBg = style.fill.visible() ? style.fill : t.accent;
     Color knBg = style.knob.visible() ? style.knob : Color::white();
     f32 rowH = knobSz + 8.0f;
@@ -94,8 +96,8 @@ bool slider(Context& ui, Id id, f32& value, f32 minV, f32 maxV, f32 width, const
         ui.box(Style{}.size(drawKnob, drawKnob)
             .absolute(clampf(w * frac - drawKnob * 0.5f, 0.0f, w - drawKnob), knobY - hv * 0.75f)
             .fill(knBg).pill()
-            .bdr(style.knobBorder ? Border::all(1.0f, t.dark ? Color::black(0.32f) : Color::rgba(18, 18, 20, 38)) : Border{})
-            .shd(Shadow::drop(0.0f, 1.0f, 3.0f, 0.0f, Color::black(0.32f))));
+            .bdr(style.knobBorder ? Border::all(1.0f, t.dark ? Color::black(0.28f) : Color::rgba(18, 18, 20, 38)) : Border{})
+            .shd(Shadow::drop(0.0f, 1.5f, 5.0f, 0.0f, Color::black(0.45f))));
     });
 
     if ((r.pressed || r.clicked) && ui.mouseDown(MouseBtn::Left)) {

@@ -28,6 +28,7 @@ struct DWriteState {
 };
 
 bool initDWriteFaces(DWriteState& st);
+bool loadDWriteFontFile(DWriteState& st, Str path, TextFamily slot);
 void releaseDWriteFaces(DWriteState& st);
 GlyphInfo rasterizeDWriteGlyph(DWriteState& st, u32 cp, TextFamily family, f32 size, Weight weight);
 TextEngine* createDWriteTextEngine();

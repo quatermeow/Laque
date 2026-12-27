@@ -77,12 +77,14 @@ struct LayerBuckets {
     std::vector<QuadInst> quads;
     std::vector<GlyphInst> glyphs;
     std::vector<TriVert> tris;
+    std::vector<ShaderCall> shaderCalls;
     std::vector<DrawCmd> cmds;
 
     void clear() {
         quads.clear();
         glyphs.clear();
         tris.clear();
+        shaderCalls.clear();
         cmds.clear();
     }
 };
@@ -104,6 +106,7 @@ struct ContextImpl {
     TextEngine* text = nullptr;
 
     Theme theme = obsidianDark();
+    BloomConfig bloom{};
     Arena arena{ 262144 };
     NodeTree tree{};
     LayoutNode* nodeStorage = nullptr;
@@ -125,6 +128,7 @@ struct ContextImpl {
     std::vector<QuadInst> outQuads;
     std::vector<GlyphInst> outGlyphs;
     std::vector<TriVert> outTris;
+    std::vector<ShaderCall> outShaderCalls;
     std::vector<DrawCmd> outCmds;
     DrawList drawList{};
     FrameStats stats{};
@@ -168,6 +172,7 @@ struct ContextImpl {
     bool redrawRequested = true;
     bool animating = false;
     u32 blurPasses = 0;
+    bool blurBuiltForLayer[kMaxLayers] = {};
     u32 rootLayerOffset = 0;
     bool hasRoot = false;
     f32 caretBlinkAccum = 0.0f;
@@ -186,6 +191,7 @@ void emitQuadRaw(ContextImpl& ctx, const QuadInst& q, u8 layer);
 void emitGlyphRaw(ContextImpl& ctx, const GlyphInst& g, u8 layer);
 void emitTriRaw(ContextImpl& ctx, const TriVert& a, const TriVert& b, const TriVert& c, u8 layer);
 void emitBlurRaw(ContextImpl& ctx, Rect r, f32 radius, u8 layer);
+void emitShaderRaw(ContextImpl& ctx, const ShaderCall& call, u8 layer);
 
 void emitIconGeometry(ContextImpl& ctx, Icon icon, Rect r, Color color, Rect clip, u8 layer);
 void emitStyledText(ContextImpl& ctx, Str text, Vec2 pos, const TextStyle& style, Rect clip, f32 clipRad, u8 layer);

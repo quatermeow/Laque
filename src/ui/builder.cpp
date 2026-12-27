@@ -151,6 +151,75 @@ void Context::emitBlur(Rect r, f32 radius, u8 layer) {
     emitBlurRaw(*m_impl, r, radius, layer);
 }
 
+void Context::emitImage(TextureId tex, Rect r, Rect clip, Vec4 clipRad, Radius rad, ImageFit fit, Color tint, f32 emissive, u8 layer) {
+    if (tex == kNoTexture || r.empty()) return;
+    QuadInst q{};
+    q.x = r.x;
+    q.y = r.y;
+    q.w = r.w;
+    q.h = r.h;
+    q.clipX = clip.x;
+    q.clipY = clip.y;
+    q.clipW = clip.w;
+    q.clipH = clip.h;
+    q.clipRadTL = clipRad.x;
+    q.clipRadTR = clipRad.y;
+    q.clipRadBR = clipRad.z;
+    q.clipRadBL = clipRad.w;
+    q.radTL = rad.tl;
+    q.radTR = rad.tr;
+    q.radBR = rad.br;
+    q.radBL = rad.bl;
+    q.bg0 = tint.pack();
+    q.bg1 = q.bg0;
+    q.opacity = 1.0f;
+    q.kind = QuadImage;
+    q.texId = tex;
+    q.emissive = emissive;
+    Vec2 ts = textureSize(tex);
+    if (ts.x > 0.5f && ts.y > 0.5f && fit != ImageFit::Fill) {
+        f32 boxAspect = r.w / r.h;
+        f32 texAspect = ts.x / ts.y;
+        if (fit == ImageFit::Cover) {
+            if (texAspect > boxAspect) {
+                f32 frac = boxAspect / texAspect;
+                q.u0 = (1.0f - frac) * 0.5f;
+                q.u1 = 1.0f - q.u0;
+            } else {
+                f32 frac = texAspect / boxAspect;
+                q.v0 = (1.0f - frac) * 0.5f;
+                q.v1 = 1.0f - q.v0;
+            }
+        } else if (fit == ImageFit::Contain) {
+            if (texAspect > boxAspect) {
+                f32 nh = r.w / texAspect;
+                q.y += (r.h - nh) * 0.5f;
+                q.h = nh;
+            } else {
+                f32 nw = r.h * texAspect;
+                q.x += (r.w - nw) * 0.5f;
+                q.w = nw;
+            }
+        }
+    }
+    emitQuadRaw(*m_impl, q, layer);
+}
+
+void Context::emitShader(ShaderId shader, Rect r, Rect clip, Vec4 clipRad, Radius rad, const ShaderParams& params, f32 opacity, f32 emissive, u8 layer, TextureId tex) {
+    if (shader == kNoShader || r.empty()) return;
+    ShaderCall call{};
+    call.shader = shader;
+    call.texId = tex;
+    call.rect = r;
+    call.clip = clip;
+    call.clipRad = clipRad;
+    call.radius = rad.vec4();
+    call.opacity = opacity;
+    call.emissive = emissive;
+    call.params = params;
+    emitShaderRaw(*m_impl, call, layer);
+}
+
 Response Context::box(Id id, const Style& style, const Fn& children) {
     beginNode(id, style);
     if (children) children();
@@ -205,6 +274,64 @@ Response Context::scroll(Str key, const Style& style, const Fn& children) {
     return scroll(makeId(key), style, children);
 }
 
+Response Context::canvas(Id id, const Style& style, CanvasFn drawFn) {
+    addCustomNode(id, style, std::move(drawFn));
+    endNode();
+    return queryResponse(id);
+}
+
+Response Context::canvas(Str key, const Style& style, CanvasFn drawFn) {
+    return canvas(makeId(key), style, std::move(drawFn));
+}
+
+Response Context::canvas(const Style& style, CanvasFn drawFn) {
+    return canvas(kNoId, style, std::move(drawFn));
+}
+
+void Context::virtualList(Id id, i32 count, f32 itemH, const Style& style, const std::function<void(i32)>& rowFn) {
+    if (count <= 0 || itemH <= 1.0f || !rowFn) {
+        scroll(id, style, {});
+        return;
+    }
+    ScrollState ss = scrollState(id);
+    f32 viewH = ss.viewH > 1.0f ? ss.viewH : m_impl->viewH;
+    f32 gap = style.gap;
+    f32 stride = itemH + gap;
+    i32 first = static_cast<i32>(ss.y / stride) - 2;
+    if (first < 0) first = 0;
+    i32 visCount = static_cast<i32>(viewH / stride) + 5;
+    i32 last = first + visCount;
+    if (last > count) last = count;
+
+    f32 topPad = static_cast<f32>(first) * stride;
+    f32 botPad = static_cast<f32>(count - last) * stride;
+    if (last == count && botPad > 0.0f) botPad = 0.0f;
+
+    Style s = style;
+    s.dir = Dir::Col;
+    s.scrollY = true;
+    s.clip = true;
+    scroll(id, s, [&] {
+        if (topPad > 0.5f) {
+            box(Style{}.wPct(1.0f).height(topPad).fixed());
+        }
+        pushId(id);
+        for (i32 i = first; i < last; ++i) {
+            pushId(i);
+            rowFn(i);
+            popId();
+        }
+        popId();
+        if (botPad > 0.5f) {
+            box(Style{}.wPct(1.0f).height(botPad).fixed());
+        }
+    });
+}
+
+void Context::virtualList(Str key, i32 count, f32 itemH, const Style& style, const std::function<void(i32)>& rowFn) {
+    virtualList(makeId(key), count, itemH, style, rowFn);
+}
+
 void Context::overlay(u8 layer, Color backdrop, const Fn& children, bool* dismiss) {
     Id id = autoId();
     Style s{};
@@ -257,6 +384,40 @@ void Context::richText(Span<const TextSpan> spans, const TextStyle& style) {
 void Context::icon(Icon glyph, f32 size, Color color) {
     Color c = color.visible() ? color : m_impl->theme.muted;
     addIconNode(kNoId, glyph, size, c);
+}
+
+Response Context::image(Id id, TextureId tex, const Style& style, ImageFit fit, Color tint) {
+    Style s = style;
+    s.imageTex = tex;
+    s.imageFit = fit;
+    s.imageTint = tint;
+    return box(id, s);
+}
+
+Response Context::image(Str key, TextureId tex, const Style& style, ImageFit fit, Color tint) {
+    return image(makeId(key), tex, style, fit, tint);
+}
+
+Response Context::image(TextureId tex, const Style& style, ImageFit fit, Color tint) {
+    return image(kNoId, tex, style, fit, tint);
+}
+
+Response Context::shaderSurface(Id id, ShaderId shader, const Style& style, const ShaderParams& params, TextureId tex) {
+    Style s = style;
+    Radius rad = s.radius;
+    f32 op = s.opacity;
+    f32 em = s.emissive;
+    return canvas(id, s, [shader, tex, rad, params, op, em](Context& ui, Rect r, Rect clip, Vec4 clipRad, u8 layer) {
+        ui.emitShader(shader, r, clip, clipRad, rad, params, op, em, layer, tex);
+    });
+}
+
+Response Context::shaderSurface(Str key, ShaderId shader, const Style& style, const ShaderParams& params, TextureId tex) {
+    return shaderSurface(makeId(key), shader, style, params, tex);
+}
+
+Response Context::shaderSurface(ShaderId shader, const Style& style, const ShaderParams& params, TextureId tex) {
+    return shaderSurface(kNoId, shader, style, params, tex);
 }
 
 }

@@ -106,11 +106,11 @@ void triangulate(const std::vector<Vec2>& raw, std::vector<Vec2>& poly, std::vec
     }
 }
 
-TriVert makeVert(Vec2 p, Color c, Rect clip) {
-    return { p.x, p.y, c.pack(), clip.x, clip.y, clip.w, clip.h };
+TriVert makeVert(Vec2 p, Color c, Rect clip, Vec4 clipRad, f32 emissive) {
+    return { p.x, p.y, c.pack(), clip.x, clip.y, clip.w, clip.h, clipRad.x, clipRad.y, clipRad.z, clipRad.w, emissive };
 }
 
-void emitSegAA(Context& ui, Vec2 a, Vec2 b, f32 hw, f32 aa, Color c, Rect clip, u8 layer) {
+void emitSegAA(Context& ui, Vec2 a, Vec2 b, f32 hw, f32 aa, Color c, Rect clip, Vec4 clipRad, f32 emissive, u8 layer) {
     Vec2 d = b - a;
     f32 len = std::sqrt(d.x * d.x + d.y * d.y);
     if (len < 1e-3f) return;
@@ -125,17 +125,17 @@ void emitSegAA(Context& ui, Vec2 a, Vec2 b, f32 hw, f32 aa, Color c, Rect clip, 
     Vec2 bo0 = b + n * (hw + aa);
     Vec2 bo1 = b - n * (hw + aa);
 
-    ui.emitTri(makeVert(a0, c, clip), makeVert(b0, c, clip), makeVert(b1, c, clip), layer);
-    ui.emitTri(makeVert(a0, c, clip), makeVert(b1, c, clip), makeVert(a1, c, clip), layer);
+    ui.emitTri(makeVert(a0, c, clip, clipRad, emissive), makeVert(b0, c, clip, clipRad, emissive), makeVert(b1, c, clip, clipRad, emissive), layer);
+    ui.emitTri(makeVert(a0, c, clip, clipRad, emissive), makeVert(b1, c, clip, clipRad, emissive), makeVert(a1, c, clip, clipRad, emissive), layer);
     if (aa > 0.01f) {
-        ui.emitTri(makeVert(a0, c, clip), makeVert(ao0, z, clip), makeVert(bo0, z, clip), layer);
-        ui.emitTri(makeVert(a0, c, clip), makeVert(bo0, z, clip), makeVert(b0, c, clip), layer);
-        ui.emitTri(makeVert(a1, c, clip), makeVert(b1, c, clip), makeVert(bo1, z, clip), layer);
-        ui.emitTri(makeVert(a1, c, clip), makeVert(bo1, z, clip), makeVert(ao1, z, clip), layer);
+        ui.emitTri(makeVert(a0, c, clip, clipRad, emissive), makeVert(ao0, z, clip, clipRad, emissive), makeVert(bo0, z, clip, clipRad, emissive), layer);
+        ui.emitTri(makeVert(a0, c, clip, clipRad, emissive), makeVert(bo0, z, clip, clipRad, emissive), makeVert(b0, c, clip, clipRad, emissive), layer);
+        ui.emitTri(makeVert(a1, c, clip, clipRad, emissive), makeVert(b1, c, clip, clipRad, emissive), makeVert(bo1, z, clip, clipRad, emissive), layer);
+        ui.emitTri(makeVert(a1, c, clip, clipRad, emissive), makeVert(bo1, z, clip, clipRad, emissive), makeVert(ao1, z, clip, clipRad, emissive), layer);
     }
 }
 
-void emitCap(Context& ui, Vec2 center, f32 rad, f32 aa, Color c, Rect clip, u8 layer) {
+void emitCap(Context& ui, Vec2 center, f32 rad, f32 aa, Color c, Rect clip, Vec4 clipRad, f32 emissive, u8 layer) {
     const int segs = 10;
     Color z = c.withAlpha(0.0f);
     for (int i = 0; i < segs; ++i) {
@@ -145,12 +145,12 @@ void emitCap(Context& ui, Vec2 center, f32 rad, f32 aa, Color c, Rect clip, u8 l
         Vec2 d1{ std::cos(a1), std::sin(a1) };
         Vec2 p0 = center + d0 * rad;
         Vec2 p1 = center + d1 * rad;
-        ui.emitTri(makeVert(center, c, clip), makeVert(p0, c, clip), makeVert(p1, c, clip), layer);
+        ui.emitTri(makeVert(center, c, clip, clipRad, emissive), makeVert(p0, c, clip, clipRad, emissive), makeVert(p1, c, clip, clipRad, emissive), layer);
         if (aa > 0.01f) {
             Vec2 q0 = center + d0 * (rad + aa);
             Vec2 q1 = center + d1 * (rad + aa);
-            ui.emitTri(makeVert(p0, c, clip), makeVert(q0, z, clip), makeVert(q1, z, clip), layer);
-            ui.emitTri(makeVert(p0, c, clip), makeVert(q1, z, clip), makeVert(p1, c, clip), layer);
+            ui.emitTri(makeVert(p0, c, clip, clipRad, emissive), makeVert(q0, z, clip, clipRad, emissive), makeVert(q1, z, clip, clipRad, emissive), layer);
+            ui.emitTri(makeVert(p0, c, clip, clipRad, emissive), makeVert(q1, z, clip, clipRad, emissive), makeVert(p1, c, clip, clipRad, emissive), layer);
         }
     }
 }
@@ -256,24 +256,22 @@ Path& Path::close() {
     return *this;
 }
 
-void Path::fill(Context& ui, Color color, Rect clip, u8 layer) const {
+void Path::fill(Context& ui, Color color, Rect clip, u8 layer, Vec4 clipRad, f32 emissive) const {
     if (!color.visible() || pts.size() < 3) return;
     std::vector<Vec2> poly;
     std::vector<u32> idx;
     triangulate(pts, poly, idx);
     for (size_t i = 0; i + 2 < idx.size(); i += 3) {
-        ui.emitTri(makeVert(poly[idx[i]], color, clip),
-                   makeVert(poly[idx[i + 1]], color, clip),
-                   makeVert(poly[idx[i + 2]], color, clip), layer);
+        ui.emitTri(makeVert(poly[idx[i]], color, clip, clipRad, emissive),
+                   makeVert(poly[idx[i + 1]], color, clip, clipRad, emissive),
+                   makeVert(poly[idx[i + 2]], color, clip, clipRad, emissive), layer);
     }
-    f32 n = static_cast<f32>(poly.size());
-    (void)n;
     for (size_t i = 0; i < poly.size(); ++i) {
-        emitSegAA(ui, poly[i], poly[(i + 1) % poly.size()], 0.25f, 0.55f, color, clip, layer);
+        emitSegAA(ui, poly[i], poly[(i + 1) % poly.size()], 0.25f, 0.55f, color, clip, clipRad, emissive, layer);
     }
 }
 
-void Path::fillGrad(Context& ui, Vec2 p0, Vec2 p1, Color c0, Color c1, Rect clip, u8 layer) const {
+void Path::fillGrad(Context& ui, Vec2 p0, Vec2 p1, Color c0, Color c1, Rect clip, u8 layer, Vec4 clipRad, f32 emissive) const {
     if ((!c0.visible() && !c1.visible()) || pts.size() < 3) return;
     std::vector<Vec2> poly;
     std::vector<u32> idx;
@@ -289,13 +287,13 @@ void Path::fillGrad(Context& ui, Vec2 p0, Vec2 p1, Color c0, Color c1, Rect clip
         Vec2 a = poly[idx[i]];
         Vec2 b = poly[idx[i + 1]];
         Vec2 c = poly[idx[i + 2]];
-        ui.emitTri(makeVert(a, sample(a), clip),
-                   makeVert(b, sample(b), clip),
-                   makeVert(c, sample(c), clip), layer);
+        ui.emitTri(makeVert(a, sample(a), clip, clipRad, emissive),
+                   makeVert(b, sample(b), clip, clipRad, emissive),
+                   makeVert(c, sample(c), clip, clipRad, emissive), layer);
     }
 }
 
-void Path::fillRadial(Context& ui, Vec2 center, f32 radius, Color inner, Color outer, Rect clip, u8 layer) const {
+void Path::fillRadial(Context& ui, Vec2 center, f32 radius, Color inner, Color outer, Rect clip, u8 layer, Vec4 clipRad, f32 emissive) const {
     if ((!inner.visible() && !outer.visible()) || pts.size() < 3) return;
     std::vector<Vec2> poly;
     std::vector<u32> idx;
@@ -310,22 +308,22 @@ void Path::fillRadial(Context& ui, Vec2 center, f32 radius, Color inner, Color o
         Vec2 a = poly[idx[i]];
         Vec2 b = poly[idx[i + 1]];
         Vec2 c = poly[idx[i + 2]];
-        ui.emitTri(makeVert(a, sample(a), clip),
-                   makeVert(b, sample(b), clip),
-                   makeVert(c, sample(c), clip), layer);
+        ui.emitTri(makeVert(a, sample(a), clip, clipRad, emissive),
+                   makeVert(b, sample(b), clip, clipRad, emissive),
+                   makeVert(c, sample(c), clip, clipRad, emissive), layer);
     }
 }
 
-void Path::stroke(Context& ui, f32 width, Color color, Rect clip, u8 layer, f32 aa) const {
+void Path::stroke(Context& ui, f32 width, Color color, Rect clip, u8 layer, f32 aa, Vec4 clipRad, f32 emissive) const {
     if (!color.visible() || pts.size() < 2 || width <= 0.0f) return;
     f32 hw = width * 0.5f;
     size_t count = closed ? pts.size() : pts.size() - 1;
     for (size_t i = 0; i < count; ++i) {
-        emitSegAA(ui, pts[i], pts[(i + 1) % pts.size()], hw, aa, color, clip, layer);
+        emitSegAA(ui, pts[i], pts[(i + 1) % pts.size()], hw, aa, color, clip, clipRad, emissive, layer);
     }
     if (hw >= 0.75f) {
         for (size_t i = 0; i < pts.size(); ++i) {
-            emitCap(ui, pts[i], hw, aa, color, clip, layer);
+            emitCap(ui, pts[i], hw, aa, color, clip, clipRad, emissive, layer);
         }
     }
 }

@@ -11,5 +11,8 @@
 #include "backend.h"
 #include "context.h"
 #include "widgets.h"
+#include "fx.h"
+#include "kit.h"
+#include "dock.h"
 #include "textedit.h"
 #include "app.h"

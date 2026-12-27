@@ -21,11 +21,11 @@ Response button(Context& ui, Id id, Str label, const ButtonStyle& style) {
         fg = style.active ? t.text : t.muted;
         break;
     case BtnVariant::Secondary:
-        baseBg = style.active ? t.elevated : t.surface;
-        hvBg = t.dark ? t.elevated : Color::hex(0xF8F8F6);
+        baseBg = style.active ? t.activeBg : (t.dark ? Color::rgba(255, 255, 255, 16) : t.surface);
+        hvBg = t.dark ? Color::rgba(255, 255, 255, 28) : Color::hex(0xF8F8F6);
         fg = t.text;
         bdr = Border::all(1.0f, style.active ? t.borderStrong : t.border);
-        shd = Shadow::drop(0.0f, 1.0f, 2.0f, 0.0f, Color::black(t.dark ? 0.24f : 0.06f));
+        shd = Shadow::drop(0.0f, 1.0f, 3.0f, 0.0f, Color::black(t.dark ? 0.22f : 0.06f));
         inset = Shadow::inset(0.0f, 1.0f, 0.0f, 0.0f, t.rim);
         break;
     case BtnVariant::Primary:

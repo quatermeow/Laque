@@ -76,12 +76,35 @@ f32 srgbToLinScalar(f32 c) {
     return std::pow(clampf(c, 0.0f, 1.0f), 2.2f);
 }
 
+void blurLevelsForRadius(f32 radius, u32& lo, u32& hi) {
+    f32 r = radius < 2.0f ? 2.0f : radius;
+    f32 lvl = clampf(std::log2(r) - 1.5f, 0.0f, static_cast<f32>(kBlurLevels - 1));
+    lo = static_cast<u32>(std::floor(lvl));
+    hi = lo + 1 < kBlurLevels ? lo + 1 : lo;
+}
+
+}
+
+void bindD3D11MainTargets(D3D11State& st) {
+    D3D11_VIEWPORT vp{ 0.0f, 0.0f, static_cast<f32>(st.width), static_cast<f32>(st.height), 0.0f, 1.0f };
+    st.ctx->RSSetViewports(1, &vp);
+    if (st.bloomActive && st.emissiveRtv) {
+        ID3D11RenderTargetView* rtvs[2] = { st.rtv, st.emissiveRtv };
+        st.ctx->OMSetRenderTargets(2, rtvs, nullptr);
+    } else {
+        st.ctx->OMSetRenderTargets(1, &st.rtv, nullptr);
+    }
+    f32 bf[4] = { 0, 0, 0, 0 };
+    st.ctx->OMSetBlendState(st.blendPremul, bf, 0xFFFFFFFFu);
 }
 
 void renderD3D11Frame(D3D11State& st, const DrawList& list) {
     if (!st.ctx || !st.rtv) return;
 
     uploadAtlas(st, list);
+
+    st.bloomActive = list.bloom.enabled && list.bloom.intensity > 0.001f && ensureD3D11BloomTargets(st);
+    st.blurValid = false;
 
     if (list.quadCount > 0) {
         ensureStructured(st, st.quadBuf, st.quadSrv, st.quadCap, list.quadCount, sizeof(QuadInst));
@@ -110,7 +133,7 @@ void renderD3D11Frame(D3D11State& st, const DrawList& list) {
 
     D3D11_MAPPED_SUBRESOURCE cm{};
     if (SUCCEEDED(st.ctx->Map(st.frameCB, 0, D3D11_MAP_WRITE_DISCARD, 0, &cm))) {
-        FrameConstants fc{ list.width, list.height, list.dpiScale, 0.0f };
+        FrameConstants fc{ list.width, list.height, list.dpiScale, list.time, list.mouse.x, list.mouse.y, 0.0f, 0.0f };
         *static_cast<FrameConstants*>(cm.pData) = fc;
         st.ctx->Unmap(st.frameCB, 0);
     }
@@ -122,19 +145,19 @@ void renderD3D11Frame(D3D11State& st, const DrawList& list) {
         st.transparent ? 0.0f : 1.0f,
     };
     st.ctx->ClearRenderTargetView(st.rtv, clearCol);
-    st.ctx->OMSetRenderTargets(1, &st.rtv, nullptr);
+    if (st.bloomActive) clearD3D11Emissive(st);
 
-    D3D11_VIEWPORT vp{ 0.0f, 0.0f, static_cast<f32>(st.width), static_cast<f32>(st.height), 0.0f, 1.0f };
-    st.ctx->RSSetViewports(1, &vp);
     st.ctx->RSSetState(st.raster);
     st.ctx->OMSetDepthStencilState(st.depthOff, 0);
-    f32 bf[4] = { 0, 0, 0, 0 };
-    st.ctx->OMSetBlendState(st.blendPremul, bf, 0xFFFFFFFFu);
+    bindD3D11MainTargets(st);
 
-    st.ctx->VSSetConstantBuffers(0, 1, &st.frameCB);
-    st.ctx->PSSetConstantBuffers(0, 1, &st.frameCB);
-    st.ctx->VSSetConstantBuffers(1, 1, &st.drawCB);
-    st.ctx->PSSetSamplers(0, 1, &st.linearClamp);
+    auto bindCommon = [&]() {
+        st.ctx->VSSetConstantBuffers(0, 1, &st.frameCB);
+        st.ctx->PSSetConstantBuffers(0, 1, &st.frameCB);
+        st.ctx->VSSetConstantBuffers(1, 1, &st.drawCB);
+        st.ctx->PSSetSamplers(0, 1, &st.linearClamp);
+    };
+    bindCommon();
 
     auto setBaseInst = [&](u32 base) {
         D3D11_MAPPED_SUBRESOURCE dm{};
@@ -145,29 +168,66 @@ void renderD3D11Frame(D3D11State& st, const DrawList& list) {
         }
     };
 
+    ID3D11ShaderResourceView* nullSrvs[3] = { nullptr, nullptr, nullptr };
+
     for (u32 i = 0; i < list.cmdCount; ++i) {
         const DrawCmd& cmd = list.cmds[i];
         if (cmd.kind == CmdKind::Blur) {
-            runD3D11BackdropBlur(st, cmd.blurRadius);
-            st.ctx->VSSetConstantBuffers(0, 1, &st.frameCB);
-            st.ctx->PSSetConstantBuffers(0, 1, &st.frameCB);
-            st.ctx->VSSetConstantBuffers(1, 1, &st.drawCB);
-            st.ctx->PSSetSamplers(0, 1, &st.linearClamp);
+            runD3D11BackdropBlur(st);
+            bindCommon();
+            continue;
+        }
+        if (cmd.kind == CmdKind::Shader) {
+            if (cmd.offset < list.shaderCallCount) {
+                drawD3D11CustomShader(st, list.shaderCalls[cmd.offset]);
+                bindCommon();
+            }
             continue;
         }
         if (cmd.kind == CmdKind::Quads && st.quadSrv) {
-            setBaseInst(cmd.offset);
             st.ctx->IASetInputLayout(nullptr);
             st.ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
             st.ctx->VSSetShader(st.quadVS, nullptr, 0);
             st.ctx->PSSetShader(st.quadPS, nullptr, 0);
             st.ctx->VSSetShaderResources(0, 1, &st.quadSrv);
             st.ctx->PSSetShaderResources(0, 1, &st.quadSrv);
-            ID3D11ShaderResourceView* bsrv = st.blurSrv[0];
-            st.ctx->PSSetShaderResources(1, 1, &bsrv);
-            st.ctx->DrawInstanced(6, cmd.count, 0, 0);
-            ID3D11ShaderResourceView* nullSrv = nullptr;
-            st.ctx->PSSetShaderResources(1, 1, &nullSrv);
+
+            u32 cur = cmd.offset;
+            u32 end = cmd.offset + cmd.count;
+            while (cur < end) {
+                const QuadInst& q0 = list.quads[cur];
+                u32 lo = 0, hi = 0;
+                TextureId tex = kNoTexture;
+                if (q0.kind == QuadBackdrop) blurLevelsForRadius(q0.shdBlur, lo, hi);
+                else if (q0.kind == QuadImage) tex = q0.texId;
+
+                u32 runEnd = cur + 1;
+                while (runEnd < end) {
+                    const QuadInst& qn = list.quads[runEnd];
+                    if (q0.kind == QuadBackdrop) {
+                        u32 nlo = 0, nhi = 0;
+                        if (qn.kind != QuadBackdrop) break;
+                        blurLevelsForRadius(qn.shdBlur, nlo, nhi);
+                        if (nlo != lo || nhi != hi) break;
+                    } else if (q0.kind == QuadImage) {
+                        if (qn.kind != QuadImage || qn.texId != tex) break;
+                    } else {
+                        if (qn.kind == QuadBackdrop || qn.kind == QuadImage) break;
+                    }
+                    ++runEnd;
+                }
+
+                ID3D11ShaderResourceView* srvs[3] = {
+                    st.blurValid ? st.blurOutSrv[lo] : nullptr,
+                    st.blurValid ? st.blurOutSrv[hi] : nullptr,
+                    tex != kNoTexture ? getD3D11TextureSrv(st, tex) : nullptr,
+                };
+                setBaseInst(cur);
+                st.ctx->PSSetShaderResources(1, 3, srvs);
+                st.ctx->DrawInstanced(6, runEnd - cur, 0, 0);
+                cur = runEnd;
+            }
+            st.ctx->PSSetShaderResources(1, 3, nullSrvs);
         } else if (cmd.kind == CmdKind::Glyphs && st.glyphSrv && st.atlasSrv) {
             setBaseInst(cmd.offset);
             st.ctx->IASetInputLayout(nullptr);
@@ -178,8 +238,7 @@ void renderD3D11Frame(D3D11State& st, const DrawList& list) {
             st.ctx->PSSetShaderResources(0, 1, &st.glyphSrv);
             st.ctx->PSSetShaderResources(1, 1, &st.atlasSrv);
             st.ctx->DrawInstanced(6, cmd.count, 0, 0);
-            ID3D11ShaderResourceView* nullSrv = nullptr;
-            st.ctx->PSSetShaderResources(1, 1, &nullSrv);
+            st.ctx->PSSetShaderResources(1, 1, nullSrvs);
         } else if (cmd.kind == CmdKind::Tris && st.triBuf) {
             UINT stride = sizeof(TriVert);
             UINT offset = 0;
@@ -190,6 +249,10 @@ void renderD3D11Frame(D3D11State& st, const DrawList& list) {
             st.ctx->PSSetShader(st.triPS, nullptr, 0);
             st.ctx->Draw(cmd.count, cmd.offset);
         }
+    }
+
+    if (st.bloomActive) {
+        runD3D11Bloom(st, list.bloom);
     }
 }
 

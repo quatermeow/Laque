@@ -2,19 +2,19 @@
 #include <backend.h>
 #include <chrono>
 
+#include "render/registry.h"
 #if defined(_WIN32)
 #include "platform/win32/internal.h"
-#include "render/d3d11/internal.h"
 #include "text/dwrite/internal.h"
 #else
 #include "platform/null/platform.h"
-#include "render/null/renderer.h"
 #endif
 
 namespace laque {
 
 struct App::Impl {
     AppConfig config{};
+    Backend activeBackend = Backend::Null;
     Platform* platform = nullptr;
     Renderer* renderer = nullptr;
     TextEngine* text = nullptr;
@@ -44,11 +44,9 @@ bool App::init(const AppConfig& config) {
 
 #if defined(_WIN32)
     s.platform = createWin32Platform();
-    s.renderer = createD3D11Renderer();
     s.text = createDWriteTextEngine();
 #else
     s.platform = createNullPlatform();
-    s.renderer = createNullRenderer();
     s.text = createNullTextEngine();
 #endif
 
@@ -67,7 +65,42 @@ bool App::init(const AppConfig& config) {
     Vec2 sz = s.platform->clientSize();
     f32 dpi = s.platform->dpiScale();
     if (!s.text->init(dpi)) return false;
-    if (!s.renderer->init(s.platform->nativeHandle(), static_cast<u32>(sz.x), static_cast<u32>(sz.y), config.overlay)) return false;
+    auto tryCreate = [&](Backend b) -> bool {
+        Renderer* r = nullptr;
+#if defined(_WIN32)
+        switch (b) {
+        case Backend::D3D11: r = createD3D11Renderer(); break;
+        case Backend::D3D12: r = createD3D12Renderer(); break;
+        case Backend::D3D9: r = createD3D9Renderer(); break;
+        case Backend::OpenGL: r = createGLRenderer(); break;
+        case Backend::Vulkan: r = createVulkanRenderer(); break;
+        case Backend::Null: r = createNullRenderer(); break;
+        case Backend::Auto: break;
+        }
+#else
+        if (b == Backend::Null || b == Backend::Auto) r = createNullRenderer();
+#endif
+        if (!r) return false;
+        if (!r->init(s.platform->nativeHandle(), static_cast<u32>(sz.x), static_cast<u32>(sz.y), config.overlay)) {
+            r->shutdown();
+            delete r;
+            return false;
+        }
+        s.renderer = r;
+        s.activeBackend = b;
+        return true;
+    };
+
+    bool renOk = false;
+    if (config.backend == Backend::Auto) {
+        const Backend order[] = { Backend::D3D11, Backend::OpenGL, Backend::D3D12, Backend::D3D9, Backend::Vulkan, Backend::Null };
+        for (Backend b : order) {
+            if (tryCreate(b)) { renOk = true; break; }
+        }
+    } else {
+        renOk = tryCreate(config.backend);
+    }
+    if (!renOk) return false;
 
     s.ctx = new Context(*s.platform, *s.renderer, *s.text);
     s.platform->setHitTest(&Impl::hitTestCb, &s);
@@ -101,6 +134,7 @@ void App::shutdown() {
 Context& App::context() { return *m_impl->ctx; }
 Platform& App::platform() { return *m_impl->platform; }
 Renderer& App::renderer() { return *m_impl->renderer; }
+Backend App::activeBackend() const { return m_impl->activeBackend; }
 
 void App::renderFrame(const std::function<void(Context&)>& build) {
     Impl& s = *m_impl;

@@ -7,6 +7,29 @@
 
 namespace laque {
 
+enum class Backend : u8 {
+    Auto,
+    D3D11,
+    D3D12,
+    D3D9,
+    OpenGL,
+    Vulkan,
+    Null,
+};
+
+inline Str backendName(Backend b) {
+    switch (b) {
+    case Backend::Auto: return "Auto";
+    case Backend::D3D11: return "D3D11";
+    case Backend::D3D12: return "D3D12";
+    case Backend::D3D9: return "D3D9";
+    case Backend::OpenGL: return "OpenGL";
+    case Backend::Vulkan: return "Vulkan";
+    case Backend::Null: return "Null";
+    }
+    return "Unknown";
+}
+
 struct WindowDesc {
     Str title = "Laque";
     i32 width = 1280;
@@ -81,6 +104,7 @@ public:
     virtual f32 ascent(const TextStyle& style) = 0;
     virtual GlyphInfo glyph(u32 codepoint, TextFamily family, f32 size, Weight weight) = 0;
     virtual f32 glyphAdvance(u32 codepoint, TextFamily family, f32 size, Weight weight) = 0;
+    virtual bool loadFont(Str path, TextFamily slot) { (void)path; (void)slot; return false; }
     virtual const u8* atlasData() const = 0;
     virtual u32 atlasWidth() const = 0;
     virtual u32 atlasHeight() const = 0;
@@ -99,6 +123,23 @@ public:
     virtual void render(const DrawList& list) = 0;
     virtual void present(bool vsync) = 0;
     virtual bool saveSnapshot(Str path) = 0;
+    virtual TextureId createTextureRgba(u32 width, u32 height, const u8* rgba) {
+        (void)width; (void)height; (void)rgba; return kNoTexture;
+    }
+    virtual TextureId loadTexture(Str path) { (void)path; return kNoTexture; }
+    virtual Vec2 textureSize(TextureId tex) const { (void)tex; return {}; }
+    virtual void destroyTexture(TextureId tex) { (void)tex; }
+    virtual ShaderId createShader(Str hlslPixelSrc, Str entry = "psMain") {
+        (void)hlslPixelSrc; (void)entry; return kNoShader;
+    }
+    virtual ShaderId createShaderGlsl(Str glslFragSrc) {
+        (void)glslFragSrc; return kNoShader;
+    }
+    virtual ShaderId createShaderBuiltin(u32 builtinId) {
+        (void)builtinId; return kNoShader;
+    }
+    virtual void destroyShader(ShaderId shader) { (void)shader; }
+    virtual Str lastShaderError() const { return {}; }
 };
 
 }

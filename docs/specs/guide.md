@@ -2,7 +2,7 @@
 
 <h1>Working with Laque</h1>
 
-<p>Practical handbook, Flexbox cookbook, and AI-agent rules for building crisp interfaces with <strong>Laque v0.1</strong>.</p>
+<p>Practical handbook, Flexbox cookbook, and AI-agent rules for building crisp interfaces with <strong>Laque v0.2</strong>.</p>
 
 <p>
   <a href="../../README.md">← README</a>
@@ -20,8 +20,8 @@
 
 Add `include/` and `src/` to your compiler include paths and compile the `.cpp` files directly into your target — no CMake or package manager required:
 
-- **Core:** `src/core/`, `src/layout/`, `src/ui/`, `src/text/`, `src/platform/`, `src/render/` (`win32/` + `d3d11/` + `dwrite/` on Windows, or `null/` for headless builds).
-- **Optional presets:** `src/presets/` (`themes.cpp`, `widgets.cpp`, `controls.cpp`, `inspector.cpp`, `popups.cpp`, `plots.cpp`, `editops.cpp`, `editdraw.cpp`, `textedit.cpp`). Omit `src/presets/` if you build everything from raw primitives.
+- **Core:** `src/core/`, `src/layout/`, `src/ui/`, `src/text/`, `src/platform/`, `src/render/` (`d3d11/`, `d3d12/`, `d3d9/`, `gl/`, `vulkan/`, or `null/` for headless builds).
+- **Optional presets:** `src/presets/` (`themes.cpp`, `widgets.cpp`, `controls.cpp`, `inspector.cpp`, `popups.cpp`, `overlays.cpp`, `fx.cpp`, `agentkit.cpp`, `table.cpp`, `command.cpp`, `nodegraph.cpp`, `charts.cpp`, `colorpicker.cpp`, `plots.cpp`, `editops.cpp`, `editdraw.cpp`, `textedit.cpp`). Omit `src/presets/` if you build everything from raw primitives.
 
 Include the single umbrella header:
 
@@ -29,7 +29,7 @@ Include the single umbrella header:
 #include <laque.h>
 ```
 
-On Windows (MSVC), compile with `/std:c++20 /DUNICODE /D_UNICODE /DNOMINMAX /DWIN32_LEAN_AND_MEAN` and link against `d3d11`, `dxgi`, `d3dcompiler`, `dcomp`, `dwrite`, `dwmapi`, `windowscodecs`, `user32`, `gdi32`, `ole32`, and `imm32`.
+On Windows (MSVC), compile with `/std:c++20 /DUNICODE /D_UNICODE /DNOMINMAX /DWIN32_LEAN_AND_MEAN` and link against `d3d11`, `d3d12`, `d3d9`, `opengl32`, `dxgi`, `d3dcompiler`, `dcomp`, `dwrite`, `dwmapi`, `windowscodecs`, `user32`, `gdi32`, `ole32`, and `imm32`.
 
 ## 2. Minimal Application
 
@@ -87,7 +87,7 @@ Think in **CSS Flexbox** with **order-independent fluent setters**:
 | `box-shadow: 0 12px 32px` | `.shd(Shadow::soft(32, 0.45f))` |
 | `backdrop-filter: blur(18px)` | `.glassBlur(18)` |
 | `overflow: auto` | `ui.scroll(id, style, [&] { ... })` |
-| `position: absolute; z-index: 4` | `.absolute(x, y, 4)` |
+| `position: absolute; z-index: 4` | `.absolute(x, y, 4)` (portal layers `>= 2`; layer `0`–`1` stay local to parent) |
 
 Prefer fluent chains on `Style`, `TextStyle`, `ComboStyle`, and `DragStyle` — they never trigger field-order warnings and read cleanly left-to-right.
 
@@ -128,30 +128,52 @@ ui.col(Style{}.grow().fill(t.bg), [&] {
 
 ```cpp
 ComboStyle cs = ComboStyle{}.height(26).round(5)
-    .fill(Color::rgba(255, 255, 255, 11))
-    .bdr(Color::rgba(255, 255, 255, 22))
+    .fill(Color::rgba(0, 0, 0, 76))
+    .bdr(t.border)
     .caret(t.muted, Icon::CaretLeft, Icon::CaretDown, 13.0f);
 
-combo(ui, ui.makeId("prio"), priorityIdx, { prioItems, 3 }, cs);
-multiCombo(ui, ui.makeId("filter"), filterFlags, { filterItems, 5 }, cs);
+combo(ui, "prio", priorityIdx, { prioItems, 3 }, cs);
+multiCombo(ui, "filter", filterFlags, { filterItems, 5 }, cs);
 
-dragFloat(ui, ui.makeId("smooth"), smoothVal, 0.05f, 0.0f, 20.0f, "%.2f",
+dragFloat(ui, "smooth", smoothVal, 0.05f, 0.0f, 20.0f, "%.2f",
     DragStyle{}.height(24).center(true).round(5));
 ```
 
-### Vector Art via `Path`
+### Vector Art via `ui.canvas` & `Path`
 
 ```cpp
-ui.addCustomNode(ui.makeId("badge-art"), Style{}.size(64, 64).fixed(),
-    [accent](Context& dui, Rect ar, Rect cl, Vec4, u8 ly) {
+ui.canvas("badge-art", Style{}.size(64, 64).fixed(),
+    [accent](Context& dui, Rect ar, Rect cl, Vec4 cr, u8 ly) {
         Path shape;
         shape.moveTo(ar.cx(), ar.y + 8)
             .cubicTo({ ar.right() - 6, ar.y + 20 }, { ar.right() - 10, ar.bottom() - 12 }, { ar.cx(), ar.bottom() - 6 })
             .cubicTo({ ar.x + 10, ar.bottom() - 12 }, { ar.x + 6, ar.y + 20 }, { ar.cx(), ar.y + 8 })
             .close();
-        shape.fillGrad(dui, { ar.cx(), ar.y }, { ar.cx(), ar.bottom() }, accent.lighten(0.18f), accent.darken(0.12f), cl, ly);
+        shape.fillGrad(dui, { ar.cx(), ar.y }, { ar.cx(), ar.bottom() },
+            accent.lighten(0.18f), accent.darken(0.12f), cl, ly, cr);
     });
-ui.endNode();
+```
+
+### Built-in Shaders, Tables, Node Graphs & Command Palettes
+
+```cpp
+ShaderPack fx;
+fx.init(ui);
+fx.draw(ui, "hero", FxKind::Aurora, Style{}.grow().round(14),
+    fx::makeTintParams(t.accent, Color::hex(0x8B7CF6), 1.0f, 1.0f));
+
+card(ui, "Metrics", [&] {
+    grid(ui, 2, 12.0f, 2, [&](i32 idx) {
+        if (idx == 0) gauge(ui, "g0", 0.92f, "Budget", "92%", 112.0f);
+        else plotLines(ui, "p0", { series, 2 }, 0.0f, 100.0f, 140.0f);
+    });
+});
+
+table(ui, "rows", { cols, 4 }, 100000, 28.0f, Style{}.grow(), tableState,
+    [&](i32 row, i32 col, Rect) { mono(ui, formatCell(row, col)); });
+
+i32 picked = commandPalette(ui, "cmd", paletteState, { commands, count });
+toasts.updateAndDraw(ui);
 ```
 
 ### Glass Modal Overlay with Backdrop Blur
@@ -189,5 +211,7 @@ ui.endFrame();
 6. **Keep footers/tabs outside `ui.scroll(...)`** so scrolled content never paints over persistent navigation controls.
 7. **Pass stable string or hashed IDs** for stateful controls and repeated rows.
 8. **Use `.clipped()` on rounded containers** with inner lists or custom artwork.
-9. **Never call widgets as methods on `Context`:** use free functions `laque::button(ui, ...)`, `laque::toggle(ui, ...)`, `laque::combo(ui, ...)`, `laque::slider(ui, ...)`.
-10. **Never invent ImGui calls:** express rows with `ui.row`, columns with `ui.col`, overlays with `ui.overlay`, and styles with fluent `Style{}`.
+9. **Capture by value inside `ui.canvas(...)`:** callbacks execute during `endFrame()` after layout finishes, so never capture local stack variables by reference.
+10. **Use dark translucent fills for recessed tracks/chips in dark mode:** because rendering targets linear `sRGB`, `Color::rgba(0, 0, 0, 72..96)` stays crisp and dark where low-alpha white brightens excessively.
+11. **Prefer `card`, `panel`, `grid`, `formRow`, `h1`/`h2`/`muted`/`mono`, and `scopeId`** from `kit.h` to keep generated UI code compact and readable.
+12. **Never call widgets as methods on `Context` or invent ImGui calls:** use free functions in `laque::` with Flexbox containers (`ui.row`, `ui.col`, `ui.overlay`).

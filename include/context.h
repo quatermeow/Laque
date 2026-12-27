@@ -59,6 +59,19 @@ public:
 
     const Theme& theme() const;
     void setTheme(const Theme& t);
+    const BloomConfig& bloom() const;
+    void setBloom(const BloomConfig& cfg);
+
+    TextureId createTextureRgba(u32 width, u32 height, const u8* rgba);
+    TextureId loadTexture(Str path);
+    Vec2 textureSize(TextureId tex) const;
+    void destroyTexture(TextureId tex);
+    ShaderId createShader(Str hlslPixelSrc, Str entry = "psMain");
+    ShaderId createShaderGlsl(Str glslFragSrc);
+    ShaderId createShaderBuiltin(u32 builtinId);
+    void destroyShader(ShaderId shader);
+    Str lastShaderError() const;
+    bool loadFont(Str path, TextFamily slot);
 
     Vec2 viewport() const;
     f32 dpiScale() const;
@@ -126,6 +139,8 @@ public:
     void emitIcon(Icon icon, Rect r, Color color, Rect clip, u8 layer = 0);
     void emitTri(const TriVert& a, const TriVert& b, const TriVert& c, u8 layer = 0);
     void emitBlur(Rect r, f32 radius, u8 layer = 0);
+    void emitImage(TextureId tex, Rect r, Rect clip, Vec4 clipRad = {}, Radius rad = {}, ImageFit fit = ImageFit::Cover, Color tint = Color::white(), f32 emissive = 0.0f, u8 layer = 0);
+    void emitShader(ShaderId shader, Rect r, Rect clip, Vec4 clipRad = {}, Radius rad = {}, const ShaderParams& params = {}, f32 opacity = 1.0f, f32 emissive = 0.0f, u8 layer = 0, TextureId tex = kNoTexture);
 
     TextEngine& textEngine();
     Response queryResponse(Id id) const;
@@ -148,6 +163,14 @@ public:
     Response scroll(Id id, const Style& style, const Fn& children);
     Response scroll(Str key, const Style& style, const Fn& children);
 
+    using CanvasFn = std::function<void(Context&, Rect, Rect, Vec4, u8)>;
+    Response canvas(Id id, const Style& style, CanvasFn drawFn);
+    Response canvas(Str key, const Style& style, CanvasFn drawFn);
+    Response canvas(const Style& style, CanvasFn drawFn);
+
+    void virtualList(Id id, i32 count, f32 itemH, const Style& style, const std::function<void(i32)>& rowFn);
+    void virtualList(Str key, i32 count, f32 itemH, const Style& style, const std::function<void(i32)>& rowFn);
+
     void overlay(u8 layer, Color backdrop, const Fn& children, bool* dismiss = nullptr);
     void spacer(f32 weight = 1.0f);
     void divider(bool vertical = false, f32 thickness = 1.0f, Color color = Color::transparent());
@@ -155,6 +178,12 @@ public:
     void text(Str value, const TextStyle& style = {});
     void richText(Span<const TextSpan> spans, const TextStyle& style = {});
     void icon(Icon glyph, f32 size = 16.0f, Color color = Color::transparent());
+    Response image(Id id, TextureId tex, const Style& style = {}, ImageFit fit = ImageFit::Cover, Color tint = Color::white());
+    Response image(Str key, TextureId tex, const Style& style = {}, ImageFit fit = ImageFit::Cover, Color tint = Color::white());
+    Response image(TextureId tex, const Style& style = {}, ImageFit fit = ImageFit::Cover, Color tint = Color::white());
+    Response shaderSurface(Id id, ShaderId shader, const Style& style, const ShaderParams& params = {}, TextureId tex = kNoTexture);
+    Response shaderSurface(Str key, ShaderId shader, const Style& style, const ShaderParams& params = {}, TextureId tex = kNoTexture);
+    Response shaderSurface(ShaderId shader, const Style& style, const ShaderParams& params = {}, TextureId tex = kNoTexture);
 
     ContextImpl& impl() { return *m_impl; }
     const ContextImpl& impl() const { return *m_impl; }

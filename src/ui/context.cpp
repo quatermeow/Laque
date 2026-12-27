@@ -48,10 +48,14 @@ void Context::beginFrame(f32 width, f32 height, f32 dpiScale, f32 dt) {
     c.prevHits.swap(c.hits);
     c.hits.clear();
 
-    for (u8 i = 0; i < kMaxLayers; ++i) c.buckets[i].clear();
+    for (u8 i = 0; i < kMaxLayers; ++i) {
+        c.buckets[i].clear();
+        c.blurBuiltForLayer[i] = false;
+    }
     c.outQuads.clear();
     c.outGlyphs.clear();
     c.outTris.clear();
+    c.outShaderCalls.clear();
     c.outCmds.clear();
 
     c.redrawRequested = false;
@@ -119,7 +123,10 @@ void Context::endFrame() {
     c.drawList.width = c.viewW;
     c.drawList.height = c.viewH;
     c.drawList.dpiScale = c.dpi;
+    c.drawList.time = static_cast<f32>(c.totalTime);
+    c.drawList.mouse = c.mouse;
     c.drawList.clearColor = c.theme.bg;
+    c.drawList.bloom = c.bloom;
     c.drawList.quads = c.outQuads.data();
     c.drawList.quadCount = static_cast<u32>(c.outQuads.size());
     c.drawList.glyphs = c.outGlyphs.data();
@@ -128,6 +135,8 @@ void Context::endFrame() {
     c.drawList.triCount = static_cast<u32>(c.outTris.size());
     c.drawList.cmds = c.outCmds.data();
     c.drawList.cmdCount = static_cast<u32>(c.outCmds.size());
+    c.drawList.shaderCalls = c.outShaderCalls.data();
+    c.drawList.shaderCallCount = static_cast<u32>(c.outShaderCalls.size());
     if (c.text) {
         c.drawList.atlasData = c.text->atlasData();
         c.drawList.atlasW = c.text->atlasWidth();
@@ -149,6 +158,41 @@ void Context::endFrame() {
 const DrawList& Context::drawList() const { return m_impl->drawList; }
 const Theme& Context::theme() const { return m_impl->theme; }
 void Context::setTheme(const Theme& t) { m_impl->theme = t; m_impl->redrawRequested = true; }
+const BloomConfig& Context::bloom() const { return m_impl->bloom; }
+void Context::setBloom(const BloomConfig& cfg) { m_impl->bloom = cfg; m_impl->redrawRequested = true; }
+
+TextureId Context::createTextureRgba(u32 width, u32 height, const u8* rgba) {
+    return m_impl->renderer ? m_impl->renderer->createTextureRgba(width, height, rgba) : kNoTexture;
+}
+TextureId Context::loadTexture(Str path) {
+    return m_impl->renderer ? m_impl->renderer->loadTexture(path) : kNoTexture;
+}
+Vec2 Context::textureSize(TextureId tex) const {
+    return m_impl->renderer ? m_impl->renderer->textureSize(tex) : Vec2{};
+}
+void Context::destroyTexture(TextureId tex) {
+    if (m_impl->renderer) m_impl->renderer->destroyTexture(tex);
+}
+ShaderId Context::createShader(Str hlslPixelSrc, Str entry) {
+    return m_impl->renderer ? m_impl->renderer->createShader(hlslPixelSrc, entry) : kNoShader;
+}
+ShaderId Context::createShaderGlsl(Str glslFragSrc) {
+    return m_impl->renderer ? m_impl->renderer->createShaderGlsl(glslFragSrc) : kNoShader;
+}
+ShaderId Context::createShaderBuiltin(u32 builtinId) {
+    return m_impl->renderer ? m_impl->renderer->createShaderBuiltin(builtinId) : kNoShader;
+}
+void Context::destroyShader(ShaderId shader) {
+    if (m_impl->renderer) m_impl->renderer->destroyShader(shader);
+}
+Str Context::lastShaderError() const {
+    return m_impl->renderer ? m_impl->renderer->lastShaderError() : Str{};
+}
+bool Context::loadFont(Str path, TextFamily slot) {
+    bool ok = m_impl->text ? m_impl->text->loadFont(path, slot) : false;
+    if (ok) m_impl->redrawRequested = true;
+    return ok;
+}
 Vec2 Context::viewport() const { return { m_impl->viewW, m_impl->viewH }; }
 f32 Context::dpiScale() const { return m_impl->dpi; }
 f32 Context::deltaTime() const { return m_impl->dt; }

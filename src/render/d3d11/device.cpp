@@ -19,6 +19,7 @@ bool createD3D11Targets(D3D11State& st, u32 width, u32 height) {
 
 void releaseD3D11Targets(D3D11State& st) {
     releaseD3D11BlurTargets(st);
+    releaseD3D11BloomTargets(st);
     if (st.rtv) { st.rtv->Release(); st.rtv = nullptr; }
     if (st.backBuf) { st.backBuf->Release(); st.backBuf = nullptr; }
 }
@@ -110,6 +111,8 @@ bool initDeviceAndSwap(D3D11State& st, HWND hwnd, u32 width, u32 height, bool tr
 }
 
 void releaseAll(D3D11State& st) {
+    releaseAllD3D11Shaders(st);
+    releaseAllD3D11Textures(st);
     releaseD3D11Targets(st);
     releaseD3D11Pipelines(st);
     if (st.atlasSrv) { st.atlasSrv->Release(); st.atlasSrv = nullptr; }
@@ -141,6 +144,17 @@ public:
         if (m_st.swap) m_st.swap->Present(vsync ? 1 : 0, 0);
     }
     bool saveSnapshot(Str path) override { return saveD3D11Snapshot(m_st, path); }
+    TextureId createTextureRgba(u32 width, u32 height, const u8* rgba) override {
+        return createD3D11TextureRgba(m_st, width, height, rgba);
+    }
+    TextureId loadTexture(Str path) override { return loadD3D11Texture(m_st, path); }
+    Vec2 textureSize(TextureId tex) const override { return getD3D11TextureSize(m_st, tex); }
+    void destroyTexture(TextureId tex) override { destroyD3D11Texture(m_st, tex); }
+    ShaderId createShader(Str hlslPixelSrc, Str entry) override {
+        return createD3D11Shader(m_st, hlslPixelSrc, entry);
+    }
+    void destroyShader(ShaderId shader) override { destroyD3D11Shader(m_st, shader); }
+    Str lastShaderError() const override { return m_st.lastShaderError; }
 
 private:
     D3D11State m_st{};

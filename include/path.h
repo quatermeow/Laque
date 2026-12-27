@@ -24,10 +24,10 @@ struct Path {
     Path& roundedRect(Rect r, f32 radius, i32 cornerSegs = 6);
     Path& close();
 
-    void fill(Context& ui, Color color, Rect clip, u8 layer = 0) const;
-    void fillGrad(Context& ui, Vec2 p0, Vec2 p1, Color c0, Color c1, Rect clip, u8 layer = 0) const;
-    void fillRadial(Context& ui, Vec2 center, f32 radius, Color inner, Color outer, Rect clip, u8 layer = 0) const;
-    void stroke(Context& ui, f32 width, Color color, Rect clip, u8 layer = 0, f32 aa = 0.8f) const;
+    void fill(Context& ui, Color color, Rect clip, u8 layer = 0, Vec4 clipRad = {}, f32 emissive = 0.0f) const;
+    void fillGrad(Context& ui, Vec2 p0, Vec2 p1, Color c0, Color c1, Rect clip, u8 layer = 0, Vec4 clipRad = {}, f32 emissive = 0.0f) const;
+    void fillRadial(Context& ui, Vec2 center, f32 radius, Color inner, Color outer, Rect clip, u8 layer = 0, Vec4 clipRad = {}, f32 emissive = 0.0f) const;
+    void stroke(Context& ui, f32 width, Color color, Rect clip, u8 layer = 0, f32 aa = 0.8f, Vec4 clipRad = {}, f32 emissive = 0.0f) const;
 };
 
 }

@@ -16,6 +16,7 @@ struct AppConfig {
     bool vsync = true;
     bool darkTitlebar = true;
     bool overlay = false;
+    Backend backend = Backend::Auto;
 };
 
 class App {
@@ -32,6 +33,7 @@ public:
     Context& context();
     Platform& platform();
     Renderer& renderer();
+    Backend activeBackend() const;
 
     void renderFrame(const std::function<void(Context&)>& build);
     bool captureFrame(const std::function<void(Context&)>& build, Str path);
