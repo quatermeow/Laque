@@ -75,28 +75,37 @@ public:
 
     template <typename Pred>
     void eraseIf(Pred&& pred) {
-        if (m_cap == 0) return;
-        Entry* old = m_entries;
-        u32 oldCap = m_cap;
-        m_entries = static_cast<Entry*>(std::calloc(oldCap, sizeof(Entry)));
-        if (!m_entries) std::abort();
-        m_count = 0;
+        if (m_cap == 0 || m_count == 0) return;
         u32 mask = m_cap - 1;
-        for (u32 idx = 0; idx < oldCap; ++idx) {
-            if (!old[idx].used) continue;
-            if (pred(old[idx].key, old[idx].value)) {
-                old[idx].value.~V();
+        u32 idx = 0;
+        while (idx < m_cap) {
+            if (!m_entries[idx].used || !pred(m_entries[idx].key, m_entries[idx].value)) {
+                ++idx;
                 continue;
             }
-            u32 j = static_cast<u32>(old[idx].key ^ (old[idx].key >> 32)) & mask;
-            while (m_entries[j].used) j = (j + 1) & mask;
-            m_entries[j].key = old[idx].key;
-            m_entries[j].used = 1;
-            new (&m_entries[j].value) V(static_cast<V&&>(old[idx].value));
-            old[idx].value.~V();
-            ++m_count;
+            m_entries[idx].value.~V();
+            m_entries[idx].used = 0;
+            m_entries[idx].key = 0;
+            --m_count;
+            u32 hole = idx;
+            u32 scan = (idx + 1) & mask;
+            while (m_entries[scan].used) {
+                u32 home = static_cast<u32>(m_entries[scan].key ^ (m_entries[scan].key >> 32)) & mask;
+                bool moveIt = (hole < scan)
+                    ? (home <= hole || home > scan)
+                    : (home <= hole && home > scan);
+                if (moveIt) {
+                    m_entries[hole].key = m_entries[scan].key;
+                    m_entries[hole].used = 1;
+                    new (&m_entries[hole].value) V(static_cast<V&&>(m_entries[scan].value));
+                    m_entries[scan].value.~V();
+                    m_entries[scan].used = 0;
+                    m_entries[scan].key = 0;
+                    hole = scan;
+                }
+                scan = (scan + 1) & mask;
+            }
         }
-        std::free(old);
     }
 
     void clear() {

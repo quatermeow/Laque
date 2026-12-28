@@ -2,7 +2,7 @@
 
 <h1>Guide</h1>
 
-<p>Setup, layout cookbook, and practical examples for <strong>Laque v0.4</strong>.</p>
+<p>Setup, layout cookbook, and practical examples for <strong>Laque v0.5</strong>.</p>
 
 <p>
   <a href="../../README.md">← README</a> &nbsp;·&nbsp;
@@ -26,8 +26,9 @@ Add `include/` and `src/` to your compiler include paths and compile the `.cpp` 
 
 Platform build flags:
 
-- **Windows (MSVC):** `/std:c++20 /DUNICODE /D_UNICODE /DNOMINMAX /DWIN32_LEAN_AND_MEAN`, link `d3d11`, `d3d12`, `d3d9`, `opengl32`, `dxgi`, `d3dcompiler`, `dcomp`, `dwrite`, `dwmapi`, `windowscodecs`, `user32`, `gdi32`, `ole32`, `oleaut32`, `oleacc`, `imm32`, `comdlg32`, `shell32`.
-- **Linux (GCC/Clang):** `-std=c++20 -Iinclude -Isrc -ldl` with `src/platform/linux/x11.cpp` and `src/platform/null/`.
+- **Windows (MSVC):** `/std:c++20 /DUNICODE /D_UNICODE /DNOMINMAX /DWIN32_LEAN_AND_MEAN`, link `d3d11`, `d3d12`, `d3d9`, `opengl32`, `dxgi`, `d3dcompiler`, `dcomp`, `dwrite`, `dwmapi`, `windowscodecs`, `user32`, `gdi32`, `ole32`, `oleaut32`, `oleacc`, `imm32`, `comdlg32`, `shell32`. Add `/DLAQUE_BUILD_DLL /LD` for `laque.dll`.
+- **Linux (GCC/Clang):** `-std=c++20 -Iinclude -Isrc -ldl` with `src/platform/linux/x11.cpp`, `src/text/ttf/`, `src/render/gl/linux.cpp`, `src/render/vulkan/`, and `src/platform/null/`.
+- **Android (NDK):** `-std=c++20 -fPIC -DLAQUE_BUILD_SHARED -Iinclude -Isrc` with `src/platform/android/`, `src/text/ttf/`, `src/render/gles/`, `src/render/vulkan/`, and `src/platform/null/`, linking `-landroid -lEGL -lGLESv3 -llog -ldl`.
 - **Headless:** compile `src/platform/null/` and `src/render/null/` with no system libraries.
 
 ## Minimal App

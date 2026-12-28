@@ -1,4 +1,5 @@
 #include "ui/internal.h"
+#include <cstdio>
 #include <cstdlib>
 
 namespace laque {
@@ -73,6 +74,8 @@ void Context::beginFrame(f32 width, f32 height, f32 dpiScale, f32 dt) {
 
     c.redrawRequested = false;
     c.animating = false;
+    c.nextWakeTime = 1e30;
+    c.dupIdCount = 0;
     c.blurPasses = 0;
     c.hasRoot = false;
     c.hasFocusedText = false;
@@ -97,6 +100,7 @@ void Context::endFrame() {
             LayoutNode& n = c.tree.get(i);
             if (n.id == kNoId) continue;
             WidgetState& ws = c.states.getOrInsert(n.id);
+            if ((c.inspectEnabled || c.strictIdsFlag) && ws.lastFrame == c.frame) ++c.dupIdCount;
             ws.rect = { n.rectX, n.rectY, n.rectW, n.rectH };
             ws.layer = n.layer;
             ws.interactive = n.style.interactive;
@@ -109,14 +113,6 @@ void Context::endFrame() {
             ws.contentH = n.contentH;
             ws.viewW = n.rectW - n.style.border.l - n.style.border.r;
             ws.viewH = n.rectH - n.style.border.t - n.style.border.b;
-            ws.scrollParent = kNoId;
-            for (u32 p = n.parent; p != kInvalidIndex; p = c.tree.get(p).parent) {
-                const LayoutNode& pn = c.tree.get(p);
-                if (pn.id != kNoId && (pn.style.scrollX || pn.style.scrollY)) {
-                    ws.scrollParent = pn.id;
-                    break;
-                }
-            }
             f32 maxSX = ws.contentW > ws.viewW ? ws.contentW - ws.viewW : 0.0f;
             f32 maxSY = ws.contentH > ws.viewH ? ws.contentH - ws.viewH : 0.0f;
             ws.sx = clampf(ws.sx, 0.0f, maxSX);
@@ -132,7 +128,7 @@ void Context::endFrame() {
         }
 
         Rect fullClip = { 0.0f, 0.0f, c.viewW, c.viewH };
-        c.emitTree(c.tree.root, fullClip, Vec4{}, 1.0f, fullClip, fullClip, false);
+        c.emitTree(c.tree.root, fullClip, Vec4{}, 1.0f, fullClip, fullClip, false, kNoId);
     }
 
     if (c.activeDragId != kNoId && c.mouseDownState[0]) {
@@ -145,7 +141,18 @@ void Context::endFrame() {
         }
     }
 
-    if (c.platform) c.platform->setCursor(c.activeCursor);
+    if (c.platform) {
+        c.platform->setCursor(c.activeCursor);
+        if (c.hasFocusedText != c.prevSoftKbd) {
+            c.prevSoftKbd = c.hasFocusedText;
+            c.platform->showSoftKeyboard(c.hasFocusedText);
+        }
+    }
+    if (c.strictIdsFlag && c.dupIdCount > 0) {
+        char dupMsg[64];
+        std::snprintf(dupMsg, sizeof(dupMsg), "Strict ID warning: %u duplicate IDs", c.dupIdCount);
+        logEvent(dupMsg);
+    }
     if (!c.clipStack.empty()) { logEvent("Stack warning: unclosed pushClip"); c.clipStack.clear(); }
     if (!c.opacityStack.empty()) { logEvent("Stack warning: unclosed pushOpacity"); c.opacityStack.clear(); }
     if (!c.disabledStack.empty()) { logEvent("Stack warning: unclosed pushDisabled"); c.disabledStack.clear(); }
@@ -178,6 +185,18 @@ void Context::endFrame() {
         c.drawList.atlasW = c.text->atlasWidth();
         c.drawList.atlasH = c.text->atlasHeight();
         c.drawList.atlasDirty = c.text->atlasDirty();
+        u32 dx0 = 0, dy0 = 0, dx1 = 0, dy1 = 0;
+        if (c.text->atlasDirtyRect(dx0, dy0, dx1, dy1)) {
+            c.drawList.atlasDirtyX0 = dx0;
+            c.drawList.atlasDirtyY0 = dy0;
+            c.drawList.atlasDirtyX1 = dx1;
+            c.drawList.atlasDirtyY1 = dy1;
+        } else {
+            c.drawList.atlasDirtyX0 = 0;
+            c.drawList.atlasDirtyY0 = 0;
+            c.drawList.atlasDirtyX1 = c.drawList.atlasW;
+            c.drawList.atlasDirtyY1 = c.drawList.atlasH;
+        }
     }
 
     c.stats.nodes = c.tree.count;
@@ -185,6 +204,11 @@ void Context::endFrame() {
     c.stats.glyphs = c.drawList.glyphCount;
     c.stats.tris = c.drawList.triCount;
     c.stats.blurPasses = c.blurPasses;
+    c.stats.drawCmds = c.drawList.cmdCount;
+    c.stats.arenaBytes = static_cast<u32>(c.arena.bytesUsed());
+    c.stats.arenaPeakBytes = static_cast<u32>(c.arena.peakBytes());
+    c.stats.arenaPages = c.arena.pageCount();
+    c.stats.dupIds = c.dupIdCount;
     c.stats.fps = c.fpsSmooth;
     c.stats.frameMs = c.dt * 1000.0f;
 
@@ -208,6 +232,15 @@ TextureId Context::loadTextureFromMemory(Span<const u8> data) {
 }
 Vec2 Context::textureSize(TextureId tex) const {
     return m_impl->renderer ? m_impl->renderer->textureSize(tex) : Vec2{};
+}
+bool Context::updateTextureRgba(TextureId tex, u32 width, u32 height, const u8* rgba) {
+    return m_impl->renderer ? m_impl->renderer->updateTextureRgba(tex, width, height, rgba) : false;
+}
+TextureId Context::createTextureFloat(u32 width, u32 height, const f32* rgba) {
+    return m_impl->renderer ? m_impl->renderer->createTextureFloat(width, height, rgba) : kNoTexture;
+}
+bool Context::updateTextureFloat(TextureId tex, u32 width, u32 height, const f32* rgba) {
+    return m_impl->renderer ? m_impl->renderer->updateTextureFloat(tex, width, height, rgba) : false;
 }
 void Context::destroyTexture(TextureId tex) {
     if (m_impl->renderer) m_impl->renderer->destroyTexture(tex);
@@ -243,6 +276,19 @@ f32 Context::deltaTime() const { return m_impl->dt; }
 f64 Context::time() const { return m_impl->totalTime; }
 bool Context::needsRedraw() const { return m_impl->redrawRequested || m_impl->animating; }
 void Context::requestRedraw() { m_impl->redrawRequested = true; }
+void Context::requestRedrawAfter(f32 seconds) {
+    f64 target = m_impl->totalTime + (seconds > 0.0f ? static_cast<f64>(seconds) : 0.0);
+    if (target < m_impl->nextWakeTime) m_impl->nextWakeTime = target;
+}
+u32 Context::nextWakeMs(u32 maxMs) const {
+    const ContextImpl& c = *m_impl;
+    if (c.redrawRequested || c.animating) return 0u;
+    if (c.nextWakeTime >= 1e29) return maxMs;
+    f64 rem = c.nextWakeTime - c.totalTime;
+    if (rem <= 0.0) return 0u;
+    u32 ms = static_cast<u32>(rem * 1000.0 + 0.5);
+    return ms < maxMs ? ms : maxMs;
+}
 const FrameStats& Context::stats() const { return m_impl->stats; }
 
 void Context::pushId(Id id) {

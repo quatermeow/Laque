@@ -77,11 +77,20 @@ uniform sampler2D uTex;
 uniform float uDpi;
 out vec4 oColor;
 
-float sdRoundBox(vec2 p, vec2 b, vec4 r) {
+float sdRoundBox(vec2 p, vec2 b, vec4 r, float smoothK) {
     r.xy = (p.x > 0.0) ? r.yz : r.xw;
     r.x = (p.y > 0.0) ? r.y : r.x;
     vec2 q = abs(p) - b + r.x;
-    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r.x;
+    vec2 mx = max(q, 0.0);
+    float d;
+    if (smoothK > 0.01 && r.x > 0.5) {
+        float n = 2.0 + smoothK * 2.2;
+        vec2 m = max(mx, vec2(1e-6));
+        d = pow(pow(m.x, n) + pow(m.y, n), 1.0 / n);
+    } else {
+        d = length(mx);
+    }
+    return min(max(q.x, q.y), 0.0) + d - r.x;
 }
 
 vec3 srgbToLin(vec3 c) {
@@ -96,7 +105,7 @@ void main() {
     vec2 ch = vClip.zw * 0.5;
     vec2 cp = vPos - (vClip.xy + ch);
     vec4 cr = min(vClipRad, min(ch.x, ch.y));
-    float clipMask = clamp(0.5 - sdRoundBox(cp, ch, cr) / max(aa, 0.001), 0.0, 1.0);
+    float clipMask = clamp(0.5 - sdRoundBox(cp, ch, cr, 0.0) / max(aa, 0.001), 0.0, 1.0);
     if (clipMask <= 0.001) discard;
 
     vec2 boxPos = vBoxPos;
@@ -104,14 +113,14 @@ void main() {
     vec2 lp = boxPos - hs;
     float maxR = min(hs.x, hs.y);
     vec4 rad = min(vRad, maxR);
-    float dOuter = sdRoundBox(lp, hs, rad);
+    float dOuter = sdRoundBox(lp, hs, rad, vMeta.w);
     float outerMask = clamp(0.5 - dOuter / max(localAa, 0.001), 0.0, 1.0);
     float kind = vMeta.x;
     float opacity = vMeta.y;
 
     if (kind > 0.5 && kind < 1.5) {
         float blur = max(vShadow.z, 1.0);
-        float dShd = sdRoundBox(boxPos - (vShadow.xy + hs), hs + vShadow.w, rad);
+        float dShd = sdRoundBox(boxPos - (vShadow.xy + hs), hs + vShadow.w, rad, vMeta.w);
         float a = (1.0 - smoothstep(-blur * 0.5, blur * 1.15, dShd)) * vColor.a * opacity * clipMask;
         vec3 sc = srgbToLin(vColor.rgb);
         oColor = vec4(sc * a, a);
@@ -123,7 +132,7 @@ void main() {
         vec2 iMin = vShadow.xy;
         vec2 iMax = vRect.zw + vShadow.xy;
         vec2 ih = (iMax - iMin) * 0.5;
-        float dIn = sdRoundBox(boxPos - (iMin + ih), ih, rad);
+        float dIn = sdRoundBox(boxPos - (iMin + ih), ih, rad, vMeta.w);
         float inMask = clamp(0.5 - dIn / max(localAa, 0.001), 0.0, 1.0);
         float a = clamp(outerMask - inMask, 0.0, 1.0) * vColor.a * opacity * clipMask;
         vec3 sc = srgbToLin(vColor.rgb);
@@ -162,7 +171,7 @@ void main() {
         vec2 ip = boxPos - (iMin + ih);
         vec4 ir = max(vec4(rad.x - max(vBdr.x, vBdr.w), rad.y - max(vBdr.x, vBdr.y), rad.z - max(vBdr.z, vBdr.y), rad.w - max(vBdr.z, vBdr.w)), vec4(0.0));
         ir = min(ir, min(ih.x, ih.y));
-        float innerMask = clamp(0.5 - sdRoundBox(ip, ih, ir) / max(localAa, 0.001), 0.0, 1.0);
+        float innerMask = clamp(0.5 - sdRoundBox(ip, ih, ir, vMeta.w) / max(localAa, 0.001), 0.0, 1.0);
         float bdrMask = clamp(outerMask - innerMask, 0.0, 1.0);
         vec4 bc = vec4(srgbToLin(vBdrColor.rgb), vBdrColor.a);
         float fa = fill.a * innerMask * opacity * clipMask;
@@ -257,17 +266,26 @@ in vec4 vClip;
 in vec4 vClipRad;
 uniform float uDpi;
 out vec4 oColor;
-float sdRoundBox(vec2 p, vec2 b, vec4 r) {
+float sdRoundBox(vec2 p, vec2 b, vec4 r, float smoothK) {
     r.xy = (p.x > 0.0) ? r.yz : r.xw;
     r.x = (p.y > 0.0) ? r.y : r.x;
     vec2 q = abs(p) - b + r.x;
-    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r.x;
+    vec2 mx = max(q, 0.0);
+    float d;
+    if (smoothK > 0.01 && r.x > 0.5) {
+        float n = 2.0 + smoothK * 2.2;
+        vec2 m = max(mx, vec2(1e-6));
+        d = pow(pow(m.x, n) + pow(m.y, n), 1.0 / n);
+    } else {
+        d = length(mx);
+    }
+    return min(max(q.x, q.y), 0.0) + d - r.x;
 }
 void main() {
     vec2 ch = vClip.zw * 0.5;
     vec2 cp = vPos - (vClip.xy + ch);
     vec4 cr = min(vClipRad, min(ch.x, ch.y));
-    float cm = clamp(0.5 - sdRoundBox(cp, ch, cr) / max(1.0 / max(uDpi, 1.0), 0.001), 0.0, 1.0);
+    float cm = clamp(0.5 - sdRoundBox(cp, ch, cr, 0.0) / max(1.0 / max(uDpi, 1.0), 0.001), 0.0, 1.0);
     if (cm <= 0.001) discard;
     vec3 c = max(vColor.rgb, 0.0);
     vec3 rgb = mix(c / 12.92, pow(max((c + 0.055) / 1.055, vec3(1e-6)), vec3(2.4)), step(vec3(0.04045), c));

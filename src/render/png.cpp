@@ -1,7 +1,12 @@
 #include "render/png.h"
 #include "core/str.h"
 
+#include <cstring>
+#include <fstream>
+#include <string>
 #include <vector>
+
+#if defined(_WIN32)
 #include <wincodec.h>
 #include <windows.h>
 
@@ -62,7 +67,7 @@ bool writePngBgra(Str path, u32 width, u32 height, const u8* bgra, u32 rowPitch)
 }
 
 bool writePngRgba(Str path, u32 width, u32 height, const u8* rgba, u32 rowPitch, bool flipY) {
-    if (!rgba || width == 0 || height == 0 || rowPitch < width * 4u) return false;
+    if (path.empty() || width == 0 || height == 0 || !rgba || rowPitch < width * 4u) return false;
     std::vector<u8> bgra(static_cast<size_t>(width) * height * 4u);
     for (u32 y = 0; y < height; ++y) {
         u32 sy = flipY ? (height - 1u - y) : y;
@@ -78,100 +83,129 @@ bool writePngRgba(Str path, u32 width, u32 height, const u8* rgba, u32 rowPitch,
     return writePngBgra(path, width, height, bgra.data(), width * 4u);
 }
 
-bool loadImageRgba(Str path, u32& outW, u32& outH, std::vector<u8>& outRgba) {
-    outW = 0;
-    outH = 0;
-    outRgba.clear();
-    if (path.empty()) return false;
-    std::wstring wpath = utf8ToWide(path);
-    if (wpath.empty()) return false;
+namespace {
 
+bool decodeWicRgba(IWICBitmapDecoder* dec, u32& outW, u32& outH, std::vector<u8>& outRgba) {
+    IWICBitmapFrameDecode* frame = nullptr;
+    if (FAILED(dec->GetFrame(0, &frame)) || !frame) return false;
+    UINT w = 0, h = 0;
+    frame->GetSize(&w, &h);
+    if (w == 0 || h == 0) { frame->Release(); return false; }
+    IWICImagingFactory* wic = nullptr;
+    if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic))) || !wic) {
+        frame->Release();
+        return false;
+    }
+    IWICFormatConverter* conv = nullptr;
+    bool ok = false;
+    if (SUCCEEDED(wic->CreateFormatConverter(&conv)) && conv) {
+        if (SUCCEEDED(conv->Initialize(frame, GUID_WICPixelFormat32bppRGBA, WICBitmapDitherTypeNone, nullptr, 0.0, WICBitmapPaletteTypeCustom))) {
+            outW = static_cast<u32>(w);
+            outH = static_cast<u32>(h);
+            outRgba.resize(static_cast<size_t>(outW) * outH * 4u);
+            ok = SUCCEEDED(conv->CopyPixels(nullptr, outW * 4u, static_cast<UINT>(outRgba.size()), outRgba.data()));
+        }
+        conv->Release();
+    }
+    wic->Release();
+    frame->Release();
+    return ok;
+}
+
+}
+
+bool loadImageRgba(Str path, u32& outW, u32& outH, std::vector<u8>& outRgba) {
+    if (path.empty()) return false;
     HRESULT comHr = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     IWICImagingFactory* wic = nullptr;
-    HRESULT hr = CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic));
-    if (FAILED(hr) || !wic) {
+    if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic))) || !wic) {
         if (SUCCEEDED(comHr)) CoUninitialize();
         return false;
     }
-
+    std::wstring wp = utf8ToWide(path);
     IWICBitmapDecoder* dec = nullptr;
-    hr = wic->CreateDecoderFromFilename(wpath.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnLoad, &dec);
-    IWICBitmapFrameDecode* frame = nullptr;
-    if (SUCCEEDED(hr) && dec) hr = dec->GetFrame(0, &frame);
-    IWICFormatConverter* conv = nullptr;
-    if (SUCCEEDED(hr) && frame) hr = wic->CreateFormatConverter(&conv);
-    if (SUCCEEDED(hr) && conv) {
-        hr = conv->Initialize(frame, GUID_WICPixelFormat32bppRGBA, WICBitmapDitherTypeNone, nullptr, 0.0, WICBitmapPaletteTypeCustom);
+    bool ok = false;
+    if (SUCCEEDED(wic->CreateDecoderFromFilename(wp.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &dec)) && dec) {
+        ok = decodeWicRgba(dec, outW, outH, outRgba);
+        dec->Release();
     }
-    UINT w = 0, h = 0;
-    if (SUCCEEDED(hr) && conv) hr = conv->GetSize(&w, &h);
-    if (SUCCEEDED(hr) && w > 0 && h > 0) {
-        outRgba.resize(static_cast<size_t>(w) * h * 4u);
-        hr = conv->CopyPixels(nullptr, w * 4u, static_cast<UINT>(outRgba.size()), outRgba.data());
-        if (SUCCEEDED(hr)) {
-            outW = w;
-            outH = h;
-        } else {
-            outRgba.clear();
-        }
-    }
-    if (conv) conv->Release();
-    if (frame) frame->Release();
-    if (dec) dec->Release();
     wic->Release();
     if (SUCCEEDED(comHr)) CoUninitialize();
-    return outW > 0 && outH > 0 && !outRgba.empty();
+    return ok;
 }
 
 bool loadImageRgbaFromMemory(Span<const u8> data, u32& outW, u32& outH, std::vector<u8>& outRgba) {
-    outW = 0;
-    outH = 0;
-    outRgba.clear();
     if (!data.ptr || data.count == 0) return false;
-
     HRESULT comHr = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     IWICImagingFactory* wic = nullptr;
-    HRESULT hr = CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic));
-    if (FAILED(hr) || !wic) {
+    if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic))) || !wic) {
         if (SUCCEEDED(comHr)) CoUninitialize();
         return false;
     }
-
     IWICStream* stream = nullptr;
-    hr = wic->CreateStream(&stream);
-    if (SUCCEEDED(hr) && stream) {
-        hr = stream->InitializeFromMemory(const_cast<BYTE*>(data.ptr), static_cast<DWORD>(data.count));
-    }
-    IWICBitmapDecoder* dec = nullptr;
-    if (SUCCEEDED(hr) && stream) {
-        hr = wic->CreateDecoderFromStream(stream, nullptr, WICDecodeMetadataCacheOnLoad, &dec);
-    }
-    IWICBitmapFrameDecode* frame = nullptr;
-    if (SUCCEEDED(hr) && dec) hr = dec->GetFrame(0, &frame);
-    IWICFormatConverter* conv = nullptr;
-    if (SUCCEEDED(hr) && frame) hr = wic->CreateFormatConverter(&conv);
-    if (SUCCEEDED(hr) && conv) {
-        hr = conv->Initialize(frame, GUID_WICPixelFormat32bppRGBA, WICBitmapDitherTypeNone, nullptr, 0.0, WICBitmapPaletteTypeCustom);
-    }
-    UINT w = 0, h = 0;
-    if (SUCCEEDED(hr) && conv) hr = conv->GetSize(&w, &h);
-    if (SUCCEEDED(hr) && w > 0 && h > 0) {
-        outRgba.resize(static_cast<size_t>(w) * h * 4u);
-        hr = conv->CopyPixels(nullptr, w * 4u, static_cast<UINT>(outRgba.size()), outRgba.data());
-        if (SUCCEEDED(hr)) {
-            outW = w;
-            outH = h;
-        } else {
-            outRgba.clear();
+    bool ok = false;
+    if (SUCCEEDED(wic->CreateStream(&stream)) && stream) {
+        if (SUCCEEDED(stream->InitializeFromMemory(const_cast<BYTE*>(data.ptr), static_cast<DWORD>(data.count)))) {
+            IWICBitmapDecoder* dec = nullptr;
+            if (SUCCEEDED(wic->CreateDecoderFromStream(stream, nullptr, WICDecodeMetadataCacheOnDemand, &dec)) && dec) {
+                ok = decodeWicRgba(dec, outW, outH, outRgba);
+                dec->Release();
+            }
         }
+        stream->Release();
     }
-    if (conv) conv->Release();
-    if (frame) frame->Release();
-    if (dec) dec->Release();
-    if (stream) stream->Release();
     wic->Release();
     if (SUCCEEDED(comHr)) CoUninitialize();
-    return outW > 0 && outH > 0 && !outRgba.empty();
+    return ok;
 }
 
 }
+
+#else
+
+#include "render/pngcodec.h"
+
+namespace laque {
+
+bool writePngRgba(Str path, u32 width, u32 height, const u8* rgba, u32 rowPitch, bool flipY) {
+    if (path.empty()) return false;
+    std::vector<u8> png;
+    if (!png::encodeRgba(width, height, rgba, rowPitch, flipY, png)) return false;
+    std::string p(path);
+    std::ofstream ofs(p, std::ios::binary);
+    if (!ofs) return false;
+    ofs.write(reinterpret_cast<const char*>(png.data()), static_cast<std::streamsize>(png.size()));
+    return static_cast<bool>(ofs);
+}
+
+bool writePngBgra(Str path, u32 width, u32 height, const u8* bgra, u32 rowPitch) {
+    if (path.empty()) return false;
+    std::vector<u8> png;
+    if (!png::encodeBgra(width, height, bgra, rowPitch, png)) return false;
+    std::string p(path);
+    std::ofstream ofs(p, std::ios::binary);
+    if (!ofs) return false;
+    ofs.write(reinterpret_cast<const char*>(png.data()), static_cast<std::streamsize>(png.size()));
+    return static_cast<bool>(ofs);
+}
+
+bool loadImageRgba(Str path, u32& outW, u32& outH, std::vector<u8>& outRgba) {
+    if (path.empty()) return false;
+    std::string p(path);
+    std::ifstream ifs(p, std::ios::binary | std::ios::ate);
+    if (!ifs) return false;
+    auto sz = ifs.tellg();
+    if (sz <= 0 || sz > 64 * 1024 * 1024) return false;
+    std::vector<u8> bytes(static_cast<size_t>(sz));
+    ifs.seekg(0, std::ios::beg);
+    if (!ifs.read(reinterpret_cast<char*>(bytes.data()), sz)) return false;
+    return png::decodeRgba({ bytes.data(), static_cast<u32>(bytes.size()) }, outW, outH, outRgba);
+}
+
+bool loadImageRgbaFromMemory(Span<const u8> data, u32& outW, u32& outH, std::vector<u8>& outRgba) {
+    return png::decodeRgba(data, outW, outH, outRgba);
+}
+
+}
+
+#endif

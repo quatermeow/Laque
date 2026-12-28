@@ -2,7 +2,7 @@
 
 <h1>Widgets &amp; Tools</h1>
 
-<p>Optional controls, <code>Object</code> gizmos, docking, plots, 3D helpers, developer tools, and <code>TextEditor</code> for <strong>Laque v0.4</strong>.</p>
+<p>Optional controls, <code>Object</code> gizmos, docking, plots, 3D helpers, developer tools, and <code>TextEditor</code> for <strong>Laque v0.5</strong>.</p>
 
 <p>
   <a href="../../README.md">← README</a> &nbsp;·&nbsp;

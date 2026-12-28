@@ -107,6 +107,7 @@ Str keyName(Key key) {
     case Key::Minus: return "-";
     case Key::Equal: return "=";
     case Key::None: return {};
+    default: break;
     }
     return {};
 }

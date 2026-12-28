@@ -2,7 +2,7 @@
 
 <h1>Architecture</h1>
 
-<p>Frame loop, layout solvers, GPU streams, platform abstraction, and backend contracts for <strong>Laque v0.4</strong>.</p>
+<p>Frame loop, layout solvers, GPU streams, platform abstraction, and backend contracts for <strong>Laque v0.5</strong>.</p>
 
 <p>
   <a href="../../README.md">← README</a> &nbsp;·&nbsp;
@@ -50,7 +50,7 @@ Common rendering math lives once under `src/render/core/`:
 ## Subsystems
 
 - **Shortcuts & event ring (`src/ui/shortcuts.cpp`, `src/ui/state.cpp`):** `ShortcutMap` evaluates active scopes (`Focused` > `Panel` > `Window` > `Global`), consumes matched keys once per frame, suppresses bare chords during text input, and records input actions in a bounded 128-entry ring buffer.
-- **Accessibility (`src/ui/a11y.cpp`, `src/platform/win32/a11y.cpp`):** opt-in `A11yNode` trees backed by stable `std::deque<std::string>` storage synchronized to Win32 MSAA `IAccessible` on `WM_GETOBJECT`.
+- **Accessibility & AI (`src/ui/a11y.cpp`, `src/platform/win32/a11y.cpp`):** opt-in `A11yNode` trees backed by stable `std::deque<std::string>` storage synchronized to Win32 MSAA `IAccessible` on `WM_GETOBJECT`, plus `dumpA11yJson()`, semantic action injection (`injectClick`, `injectKey`, `injectText`), and `setStrictIds()`.
 - **Multi-window hosting (`src/ui/app.cpp`):** each secondary window owns an isolated `Platform`, `Renderer`, `TextEngine`, and `Context`, inherits the primary window theme, and guards `PostQuitMessage(0)` behind `WindowDesc::primary` so closing child windows never terminates the app.
 
 ## Platforms (`src/platform/`)
@@ -58,18 +58,20 @@ Common rendering math lives once under `src/render/core/`:
 Public headers never include OS or GPU headers.
 
 - **Windows (`src/platform/win32/`):** Win32 windowing with per-monitor DPI v2, frameless DWM snap/resize/dark titlebar, DirectComposition overlay toggle, multi-window lifecycle, on-demand MSAA `IAccessible` provider, always-on-top, click-through, opacity, work-area metrics, clipboard, `WM_DROPFILES`, IME composition, `IFileOpenDialog` folder picker, file dialogs, URL launch, reveal-in-folder, global key polling, and `embed.h`.
-- **Linux (`src/platform/linux/`, `src/render/gl/linux.cpp`):** zero-SDK dynamic X11 backend loaded from `libX11.so.6` via `dlopen` with `poll()` idle sleep, monotonic `clock_gettime`, `CLIPBOARD`/`UTF8_STRING` selection handling, resize/focus/input events, DPI detection, cursors, minimize/maximize, and title/position control, paired with a zero-SDK dynamic GLX OpenGL 3.3 Core renderer (`libGL.so.1`) supporting SDF quads, gradients, shadows, glyph atlas, rounded-clip triangles, textures, linear `GL_FRAMEBUFFER_SRGB`, and GLSL 330 FX shaders (`TextEngine` currently uses the `Null` fallback on Linux).
+- **Linux (`src/platform/linux/`, `src/render/gl/linux.cpp`, `src/render/vulkan/`):** zero-SDK dynamic X11 backend loaded from `libX11.so.6` via `dlopen` with `poll()` idle sleep, monotonic `clock_gettime`, `CLIPBOARD`/`UTF8_STRING` selection handling, resize/focus/input events, DPI detection, cursors, minimize/maximize, and title/position control, paired with a dynamic GLX OpenGL 3.3 Core renderer (`libGL.so.1`) and `VK_KHR_xlib_surface` GPU Vulkan support, backed by `TtfTextEngine` (`src/text/ttf/`).
+- **Android (`src/platform/android/`, `src/render/gles/`, `src/render/vulkan/`):** native NDK `ANativeActivity` platform with `AInputQueue` multi-touch (`TouchDown`/`Move`/`Up`/`Cancel`, `pointerId`, `pressure`), two-finger pinch delta, drag-to-scroll momentum, content-rect `safeAreaInsets()`, density DPI scaling, pause/resume and surface lifecycle recovery (`SurfaceLost`/`SurfaceCreated`), JNI soft-keyboard toggling, OpenGL ES 3.0 + EGL and `VK_KHR_android_surface` GPU Vulkan renderers, and `TtfTextEngine` system font discovery.
 - **Headless (`src/platform/null/`):** steady-clock null platform and link-safe `embed.h` fallbacks.
 
 ## GPU Backends
 
-Select a backend via `AppConfig::backend` (`Auto`, `D3D11`, `D3D12`, `D3D9`, `OpenGL`, `Vulkan`, `Null`). On Windows, `Auto` probes `D3D11 -> OpenGL -> D3D12 -> D3D9 -> Vulkan -> Null`.
+Select a backend via `AppConfig::backend` (`Auto`, `D3D11`, `D3D12`, `D3D9`, `OpenGL`, `Vulkan`, `Null`, `OpenGLES`). On Windows, `Auto` probes `D3D11 -> OpenGL -> D3D12 -> D3D9 -> Vulkan -> Null`. On Linux, `Auto` probes `OpenGL -> Vulkan -> Null`. On Android, `Auto` probes `OpenGLES -> Vulkan -> Null`.
 
-- **`D3D11` (flagship):** DirectComposition transparency, offscreen HDR `R16G16B16A16_FLOAT` `PushLayer`/`PopLayer` compositing with hardware blend modes (`Additive`, `Screen`, `Multiply`) and `Overlay` shader pass, Dual-Kawase blur, MRT HDR bloom, squircle SDF, WIC/RGBA textures, custom HLSL `ps_5_0` shaders, external embed mode, and PNG capture.
-- **`D3D12`:** flip-discard swapchain, root signature, PSO, SRV heap, dynamic upload buffers, fence sync, custom HLSL `ps_5_0` shaders, blur, textures, and PNG capture.
+- **`D3D11` (flagship):** precompiled shader bytecode headers, DirectComposition transparency, offscreen HDR `R16G16B16A16_FLOAT` `PushLayer`/`PopLayer` compositing with hardware blend modes (`Additive`, `Screen`, `Multiply`) and `Overlay` shader pass, Dual-Kawase blur, MRT HDR bloom, squircle SDF, dirty-rect atlas uploads, RGBA/float textures, custom HLSL `ps_5_0` shaders, external embed mode, and PNG capture.
+- **`D3D12`:** flip-discard swapchain, root signature, PSO, SRV heap, dynamic upload buffers, fence sync, custom HLSL `ps_5_0` shaders, dirty-rect atlas uploads, blur, RGBA/float textures, and PNG capture.
 - **`D3D9`:** Shader Model 3.0 HLSL (`ps_3_0`), custom/built-in FX shaders, `StretchRect` blur, `D3DRS_SRGBWRITEENABLE` linear blending, textures, and PNG capture.
-- **`OpenGL`:** OpenGL 3.3 Core via dynamic WGL (`GL_FRAMEBUFFER_SRGB`), native GLSL 330 FX shaders, FBO blur, 2D affine SDF quads, textures, and `glReadPixels` PNG capture.
-- **`Vulkan`:** zero-SDK Vulkan 1.x loaded from `vulkan-1.dll` with `VkInstance` / `VkWin32SurfaceKHR` / `VkDevice` / `VkSwapchainKHR` and linear-`sRGB` staging rasterizer including squircle SDF, blur, textures, and all built-in `ShaderPack` effects.
+- **`OpenGL`:** OpenGL 3.3 Core via dynamic WGL (Windows) or GLX (Linux) with `GL_FRAMEBUFFER_SRGB`, squircle SDF, native GLSL 330 FX shaders, FBO blur, 2D affine SDF quads, RGBA/float textures, and `glReadPixels` PNG capture.
+- **`OpenGLES`:** OpenGL ES 3.0 + EGL (`src/render/gles/`) with `#version 300 es` analytical SDF quads, squircles, glyph atlas, rounded-clip triangles, `suspendSurface`/`recreateSurface` lifecycle support, textures, and `glReadPixels` PNG capture.
+- **`Vulkan`:** real GPU Vulkan 1.0 renderer loaded dynamically (`vulkan-1.dll` / `libvulkan.so.1` / `libvulkan.so`) with `VkRenderPass`, `VkFramebuffer`, `VkDescriptorSet`, `VkGraphicsPipeline`, and embedded pre-validated SPIR-V shaders for quads, squircles, glyphs, rounded-clip triangles, and all seven built-in FX shaders, plus Win32/Xlib/Android surface creation, `recreateSurface`/`suspendSurface`, GPU textures, and readback PNG capture.
 - **`Null`:** headless no-op renderer for automated testing.
 
 ## Porting Contract

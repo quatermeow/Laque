@@ -30,6 +30,9 @@ void TextBuffer::load(Str text) {
 
 std::string TextBuffer::dump() const {
     std::string out;
+    size_t total = lines.size();
+    for (const std::string& ln : lines) total += ln.size();
+    out.reserve(total);
     for (size_t i = 0; i < lines.size(); ++i) {
         out.append(lines[i]);
         if (i + 1 < lines.size()) out.push_back('\n');
@@ -116,17 +119,63 @@ void TextBuffer::erase(TextPos a, TextPos b, TextPos& outPos) {
     ++revision;
 }
 
-void TextBuffer::pushUndo(const std::string& before, TextPos cb, const std::string& after, TextPos ca) {
-    if (undo.size() >= 128) undo.erase(undo.begin());
-    undo.push_back({ before, cb, after, ca });
+void TextBuffer::pushDelta(UndoEntry entry) {
+    if (entry.canCoalesce && !undo.empty()) {
+        UndoEntry& top = undo.back();
+        if (top.canCoalesce && top.removed.empty() && entry.removed.empty() &&
+            top.endAfter == entry.start && top.inserted.size() + entry.inserted.size() <= 128) {
+            top.inserted.append(entry.inserted);
+            top.endAfter = entry.endAfter;
+            top.caretAfter = entry.caretAfter;
+            redo.clear();
+            return;
+        }
+    }
+    if (undo.size() >= 256) undo.erase(undo.begin());
+    undo.push_back(std::move(entry));
     redo.clear();
+}
+
+void TextBuffer::pushUndo(const std::string& before, TextPos cb, const std::string& after, TextPos ca) {
+    size_t minLen = before.size() < after.size() ? before.size() : after.size();
+    size_t pref = 0;
+    while (pref < minLen && before[pref] == after[pref]) ++pref;
+    size_t suf = 0;
+    while (suf < minLen - pref && before[before.size() - 1 - suf] == after[after.size() - 1 - suf]) ++suf;
+
+    auto posAt = [](const std::string& s, size_t off) -> TextPos {
+        i32 ln = 0, col = 0;
+        for (size_t i = 0; i < off && i < s.size(); ++i) {
+            if (s[i] == '\n') { ++ln; col = 0; }
+            else ++col;
+        }
+        return { ln, col };
+    };
+
+    UndoEntry e{};
+    e.start = posAt(before, pref);
+    e.endBefore = posAt(before, before.size() - suf);
+    e.endAfter = posAt(after, after.size() - suf);
+    e.removed = before.substr(pref, before.size() - pref - suf);
+    e.inserted = after.substr(pref, after.size() - pref - suf);
+    e.caretBefore = cb;
+    e.caretAfter = ca;
+    e.canCoalesce = false;
+    pushDelta(std::move(e));
 }
 
 bool TextBuffer::performUndo(TextPos& caret) {
     if (undo.empty()) return false;
     UndoEntry e = std::move(undo.back());
     undo.pop_back();
-    load(e.before);
+    if (!e.inserted.empty() && e.start != e.endAfter) {
+        TextPos tmp{};
+        erase(e.start, e.endAfter, tmp);
+    }
+    if (!e.removed.empty()) {
+        TextPos tmp{};
+        insert(e.start, e.removed, tmp);
+    }
     caret = e.caretBefore;
     modified = true;
     redo.push_back(std::move(e));
@@ -137,7 +186,14 @@ bool TextBuffer::performRedo(TextPos& caret) {
     if (redo.empty()) return false;
     UndoEntry e = std::move(redo.back());
     redo.pop_back();
-    load(e.after);
+    if (!e.removed.empty() && e.start != e.endBefore) {
+        TextPos tmp{};
+        erase(e.start, e.endBefore, tmp);
+    }
+    if (!e.inserted.empty()) {
+        TextPos tmp{};
+        insert(e.start, e.inserted, tmp);
+    }
     caret = e.caretAfter;
     modified = true;
     undo.push_back(std::move(e));

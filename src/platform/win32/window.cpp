@@ -31,6 +31,8 @@ public:
         m_st.hinst = GetModuleHandleW(nullptr);
         m_st.frameless = desc.frameless;
         m_st.overlay = desc.overlay;
+        m_st.startMaximized = desc.startMaximized && !desc.overlay;
+        m_st.shown = false;
         m_st.minW = desc.minWidth;
             m_st.minH = desc.minHeight;
         m_st.isPrimary = desc.primary;
@@ -106,9 +108,15 @@ public:
         m_st.height = static_cast<u32>(std::max<LONG>(1, cr.bottom - cr.top));
 
         if (!desc.overlay) DragAcceptFiles(m_st.hwnd, TRUE);
-        ShowWindow(m_st.hwnd, desc.startMaximized && !desc.overlay ? SW_SHOWMAXIMIZED : SW_SHOW);
-        UpdateWindow(m_st.hwnd);
         return true;
+    }
+
+    void show() override {
+        if (!m_st.hwnd || m_st.shown) return;
+        m_st.shown = true;
+        if (m_st.overlay) return;
+        ShowWindow(m_st.hwnd, m_st.startMaximized ? SW_SHOWMAXIMIZED : SW_SHOW);
+        UpdateWindow(m_st.hwnd);
     }
 
     void destroy() override {

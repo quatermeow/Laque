@@ -98,6 +98,8 @@ void runD3D11BackdropBlur(D3D11State& st, f32 radius) {
     srcRes->Release();
 
     rcore::BlurPlan plan = rcore::computeBlurPlan(radius > 0.5f ? radius : 18.0f);
+    u32 maxLevels = std::min(kBlurLevels, plan.hi + 1u);
+    if (maxLevels < 1u) maxLevels = 1u;
 
     st.ctx->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFFu);
     st.ctx->IASetInputLayout(nullptr);
@@ -124,18 +126,19 @@ void runD3D11BackdropBlur(D3D11State& st, f32 radius) {
     };
 
     pass(st.blurDownPS, st.sceneSrv, st.width, st.height, st.blurRtv[0], st.blurW[0], st.blurH[0], plan.downOffsets[0], 1.0f);
-    for (u32 i = 1; i < kBlurLevels; ++i) {
+    for (u32 i = 1; i < maxLevels; ++i) {
         pass(st.blurDownPS, st.blurSrv[i - 1], st.blurW[i - 1], st.blurH[i - 1], st.blurRtv[i], st.blurW[i], st.blurH[i], plan.downOffsets[i], 0.0f);
     }
 
-    pass(st.blurUpPS, st.blurSrv[kBlurLevels - 1], st.blurW[kBlurLevels - 1], st.blurH[kBlurLevels - 1],
-         st.blurOutRtv[kBlurLevels - 1], st.blurW[kBlurLevels - 1], st.blurH[kBlurLevels - 1], plan.upOffsets[kBlurLevels - 1], 0.0f);
-    for (i32 i = static_cast<i32>(kBlurLevels) - 2; i >= 0; --i) {
+    pass(st.blurUpPS, st.blurSrv[maxLevels - 1], st.blurW[maxLevels - 1], st.blurH[maxLevels - 1],
+         st.blurOutRtv[maxLevels - 1], st.blurW[maxLevels - 1], st.blurH[maxLevels - 1], plan.upOffsets[maxLevels - 1], 0.0f);
+    for (i32 i = static_cast<i32>(maxLevels) - 2; i >= 0; --i) {
         pass(st.blurUpPS, st.blurOutSrv[i + 1], st.blurW[i + 1], st.blurH[i + 1],
              st.blurOutRtv[i], st.blurW[i], st.blurH[i], plan.upOffsets[i], 0.0f);
     }
 
     st.blurValid = true;
+    st.blurBuiltLevels = maxLevels;
     bindD3D11MainTargets(st);
 }
 

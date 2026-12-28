@@ -8,13 +8,14 @@
 
 <p>
   <img src="https://img.shields.io/badge/C%2B%2B20-4A4D55?style=for-the-badge&logo=cplusplus&logoColor=white" alt="C++20" />
-  <img src="https://img.shields.io/badge/D3D11_%7C_D3D12_%7C_D3D9_%7C_GL_%7C_VK-4A4D55?style=for-the-badge&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSJ3aGl0ZSIgc3Ryb2tlLXdpZHRoPSIyLjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI%2BPHJlY3QgeD0iMiIgeT0iMyIgd2lkdGg9IjIwIiBoZWlnaHQ9IjE0IiByeD0iMiIvPjxwYXRoIGQ9Ik04IDIxaDhNMTIgMTd2NCIvPjwvc3ZnPg%3D%3D" alt="Graphics backends" />
+  <img src="https://img.shields.io/badge/D3D11_%7C_D3D12_%7C_D3D9_%7C_GL_%7C_GLES3_%7C_VK-4A4D55?style=for-the-badge&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSJ3aGl0ZSIgc3Ryb2tlLXdpZHRoPSIyLjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI%2BPHJlY3QgeD0iMiIgeT0iMyIgd2lkdGg9IjIwIiBoZWlnaHQ9IjE0IiByeD0iMiIvPjxwYXRoIGQ9Ik04IDIxaDhNMTIgMTd2NCIvPjwvc3ZnPg%3D%3D" alt="Graphics backends" />
   <img src="https://img.shields.io/badge/Zero_Dependencies-4A4D55?style=for-the-badge&logo=lightning&logoColor=white" alt="Zero Dependencies" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/MIT-4A4D55?style=for-the-badge&logo=spdx&logoColor=white" alt="MIT License" /></a>
 </p>
 
 <p>
   <a href="#about-laque">About</a> &nbsp;·&nbsp;
+  <a href="#preview">Preview</a> &nbsp;·&nbsp;
   <a href="#quick-start">Quick Start</a> &nbsp;·&nbsp;
   <a href="#features">Features</a> &nbsp;·&nbsp;
   <a href="#integration">Integration</a> &nbsp;·&nbsp;
@@ -27,9 +28,15 @@
 
 ## About Laque
 
-Laque is a graphical UI engine written in pure C++20 with no external libraries. It renders interfaces straight on the GPU using analytical SDF surfaces, Dual-Kawase blur, Bezier paths, and custom shaders across five graphics backends.
+Laque is a C++20 UI engine with no external libraries. It renders interfaces directly on the GPU using analytical SDF quads, Dual-Kawase blur, Bezier paths, and custom HLSL/GLSL shaders across five graphics backends.
 
-CSS Flexbox and Grid layout solvers handle sizing and alignment with zero per-frame heap allocations. You can assemble everything from layout and drawing primitives, or pull in the optional widgets, docking, charts, and text editor in `src/presets/`. It covers desktop apps, game editors, launchers, and transparent overlays from the same core.
+CSS Flexbox and Grid solvers handle sizing and alignment without per-frame heap allocations. Build custom layouts from core drawing primitives, or include the optional widgets, docking, charts, and text editor under `src/presets/`. The same core drives desktop tools, 3D editors, launchers, and transparent overlays.
+
+## Preview
+
+<p align="center">
+  <img src="docs/other/showcase.png" width="100%" alt="Laque showcase: C++20 IDE, Halide color grading, Forma modular synth, Monolith 3D editor, and Strata topographic atlas" />
+</p>
 
 ## Quick Start
 
@@ -70,21 +77,25 @@ int main() {
 
 ## Features
 
-- **Layout:** full CSS Flexbox, native CSS Grid (`fr`, `span`, `auto-fit`, `minmax`), `Position::Sticky`, absolute `inset`/pin anchors, dual-axis interactive scrollbars, and `virtualList` over 100k+ rows.
-- **Rendering:** exact `sRGB` analytical SDF quads, squircle corners, gradients, outer/inset shadows, Dual-Kawase blur, MRT HDR bloom, layer blend modes (`Normal`, `Additive`, `Screen`, `Multiply`, `Overlay`), and custom HLSL/GLSL shaders.
-- **Text & vectors:** DirectWrite text with italic/underline/strikethrough, in-memory `.ttf`/`.otf` loading, Bezier `Path` fills/strokes, immediate primitives, vector icons, and OKLab/spring animations.
-- **Platforms & backends:** Windows (Win32, DirectComposition, IME, dialogs, MSAA `IAccessible`), Linux (zero-SDK X11 with clipboard, `poll()` idle sleep, and dynamic GLX OpenGL 3.3 Core renderer), true multi-window hosting, and headless `Null`, across `D3D11`, `D3D12`, `D3D9`, `OpenGL`, `Vulkan`, and `Null`.
-- **Optional presets (`src/presets/`):** themes, controls, floating windows, composable `Object` gizmos, `DockSpace` with cross-window detach, advanced `table`, `treeView`, `tabBar`, `logView`, `inputEx`/`inputMultiline`, `TextFilter`, `commandPalette`, `nodeGraph`, zoomable plots/heatmaps/histograms, 3D `transformGizmo3D`/`viewCube`, `calendar`/`datePicker`/`colorPalette`/`treeSelect`, `colorPicker`, `ShaderPack`, DevTools (`liveInspector`, `metricsWindow`, `styleEditor`, `eventLogWindow`), and UTF-8 `TextEditor`.
-- **Ecosystem & tools:** unified scoped hotkey/shortcut system (`shortcuts.h`) with text-input conflict suppression, opt-in accessibility tree (`a11y.h`), persistent `StateStore` (`state.h`), variable-height `virtualListVar`, CSS `outline`/`textShadow`/`displayNone`/`hidden`/`noPointer`, embed mode (`embed.h`), and thin C ABI (`laquec.h`).
+- **Layout:** CSS Flexbox, CSS Grid, sticky and absolute positioning, scrollbars, and virtualized lists.
+- **Rendering:** analytical SDF quads, squircles, gradients, shadows, Dual-Kawase blur, HDR bloom, and custom HLSL/GLSL shaders.
+- **Text & vectors:** DirectWrite (Windows), zero-dependency TrueType rasterizer (Android/Linux), in-memory fonts, Bezier paths, vector icons, and spring/OKLab animations.
+- **Backends:** `D3D11`, `D3D12`, `D3D9`, `OpenGL`, `OpenGLES` (ES 3.0 + EGL), GPU `Vulkan` (SPIR-V), and headless `Null`.
+- **Platforms & input:** Windows, Linux (X11/GLX/Vulkan), and Android (`ANativeActivity`/GLES3/Vulkan) with multi-touch, pinch delta, momentum scrolling, safe-area insets, and soft-keyboard hooks.
+- **Optional presets (`src/presets/`):** controls, docking, tables, trees, plots, node graph, color picker, dev tools, and a UTF-8 `TextEditor`.
+- **Integration:** embed mode, scoped hotkeys, accessibility tree with JSON dump and action injection, and a versioned shared-library C ABI (`laquec.h` / `laque.dll` / `liblaque.so`).
+
+For internals, layout solvers, and widget APIs, see [Architecture](docs/specs/architecture.md) and [Widgets](docs/specs/widgets.md).
 
 ## Integration
 
-No CMake or package manager required. Add `include/` and `src/` to your include paths and compile the `.cpp` files directly with C++20:
+No CMake or package manager required. Add `include/` and `src/` to your include paths and compile the `.cpp` files directly with C++20. Compile each `src/` subdirectory into its own object folder (for example, `obj/ui/` and `obj/platform-win32/`) so identically named translation units like `input.cpp` do not overwrite each other:
 
 - **Core:** `src/core/`, `src/layout/`, `src/ui/`, `src/text/`, `src/platform/`, `src/render/`, `src/capi/`.
 - **Optional:** add `src/presets/` for ready-made controls, docking, charts, and `TextEditor`.
-- **Windows (MSVC):** `/std:c++20 /DUNICODE /D_UNICODE /DNOMINMAX /DWIN32_LEAN_AND_MEAN`, link `d3d11 d3d12 d3d9 opengl32 dxgi d3dcompiler dcomp dwrite dwmapi windowscodecs user32 gdi32 ole32 oleaut32 oleacc imm32 comdlg32 shell32` (`.lib`).
-- **Linux:** compile `src/platform/linux/x11.cpp`, `src/render/gl/linux.cpp`, and `src/platform/null/` with `-std=c++20 -Iinclude -Isrc -ldl`.
+- **Windows (MSVC, primary):** compile with `/std:c++20 /permissive- /utf-8 /DUNICODE /D_UNICODE /DNOMINMAX /DWIN32_LEAN_AND_MEAN` and link `d3d11 d3d12 d3d9 opengl32 dxgi d3dcompiler dcomp dwrite dwmapi windowscodecs user32 gdi32 ole32 oleaut32 oleacc imm32 comdlg32 shell32` (`.lib`). Add `/DLAQUE_BUILD_DLL` with `/DLL` to build `laque.dll` for foreign-language bindings.
+- **Linux:** compile `src/platform/linux/x11.cpp`, `src/text/ttf/`, `src/render/gl/linux.cpp`, `src/render/vulkan/`, and `src/platform/null/` with `-std=c++20 -Iinclude -Isrc -ldl` (add `-DLAQUE_BUILD_SHARED -shared -fPIC` for `liblaque.so`).
+- **Android (NDK):** compile `src/platform/android/activity.cpp`, `src/text/ttf/`, `src/render/gles/`, `src/render/vulkan/`, and `src/platform/null/` with `-std=c++20 -fPIC -DLAQUE_BUILD_SHARED -Iinclude -Isrc` and link `-landroid -lEGL -lGLESv3 -llog -ldl` into `liblaque.so`.
 
 ## Documentation
 
@@ -100,7 +111,8 @@ No CMake or package manager required. Add `include/` and `src/` to your include 
     <tr><td><a href="docs/specs/api.md">API</a></td><td>Core headers, <code>Style</code>, <code>Context</code>, <code>laquec.h</code>, and <code>embed.h</code></td></tr>
     <tr><td><a href="docs/specs/widgets.md">Widgets</a></td><td>Optional controls, <code>Object</code> gizmos, <code>DockSpace</code>, inspector, and <code>TextEditor</code></td></tr>
     <tr><td><a href="docs/specs/architecture.md">Architecture</a></td><td>Frame loop, layout solvers, GPU streams, platforms, and backends</td></tr>
-    <tr><td><a href="docs/version/v0.4.md">Changelog</a></td><td>Release highlights, changes, and fixes for <code>v0.4</code></td></tr>
+    <tr><td><a href="docs/specs/ai.md">AI &amp; Automation</a></td><td>Canonical API surface, JSON accessibility dump, action injection, and shared-library usage</td></tr>
+    <tr><td><a href="docs/version/v0.5.md">Changelog</a></td><td>Release highlights, changes, and fixes for <code>v0.5</code></td></tr>
   </tbody>
 </table>
 

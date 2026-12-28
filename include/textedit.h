@@ -17,10 +17,14 @@ struct TextPos {
 };
 
 struct UndoEntry {
-    std::string before;
-    TextPos caretBefore;
-    std::string after;
-    TextPos caretAfter;
+    TextPos start = {};
+    TextPos endBefore = {};
+    TextPos endAfter = {};
+    std::string removed;
+    std::string inserted;
+    TextPos caretBefore = {};
+    TextPos caretAfter = {};
+    bool canCoalesce = false;
 };
 
 struct TextBuffer {
@@ -37,6 +41,7 @@ struct TextBuffer {
     void insert(TextPos pos, Str text, TextPos& outEnd);
     void erase(TextPos a, TextPos b, TextPos& outPos);
     std::string slice(TextPos a, TextPos b) const;
+    void pushDelta(UndoEntry entry);
     void pushUndo(const std::string& before, TextPos cb, const std::string& after, TextPos ca);
     bool performUndo(TextPos& caret);
     bool performRedo(TextPos& caret);
@@ -58,6 +63,7 @@ struct EditorState {
     f32 scrollY = 0.0f;
     f32 targetScrollY = 0.0f;
     f32 blinkTime = 0.0f;
+    f64 lastEditTime = -10.0;
     bool dragging = false;
 
     bool hasSelection() const { return caret != anchor; }

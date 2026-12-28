@@ -34,6 +34,11 @@ struct FrameStats {
     u32 glyphs = 0;
     u32 tris = 0;
     u32 blurPasses = 0;
+    u32 drawCmds = 0;
+    u32 arenaBytes = 0;
+    u32 arenaPeakBytes = 0;
+    u32 arenaPages = 0;
+    u32 dupIds = 0;
 };
 
 struct ScrollState {
@@ -88,6 +93,9 @@ public:
     TextureId loadTexture(Str path);
     TextureId loadTextureFromMemory(Span<const u8> data);
     Vec2 textureSize(TextureId tex) const;
+    bool updateTextureRgba(TextureId tex, u32 width, u32 height, const u8* rgba);
+    TextureId createTextureFloat(u32 width, u32 height, const f32* rgba);
+    bool updateTextureFloat(TextureId tex, u32 width, u32 height, const f32* rgba);
     void destroyTexture(TextureId tex);
     ShaderId createShader(Str hlslPixelSrc, Str entry = "psMain");
     ShaderId createShaderGlsl(Str glslFragSrc);
@@ -103,6 +111,8 @@ public:
     f64 time() const;
     bool needsRedraw() const;
     void requestRedraw();
+    void requestRedrawAfter(f32 seconds);
+    u32 nextWakeMs(u32 maxMs = 500) const;
     const FrameStats& stats() const;
 
     void pushId(Id id);
@@ -173,9 +183,20 @@ public:
     Span<const A11yNode> a11yNodes() const;
     bool findA11yNode(Id id, A11yNode& out) const;
     bool a11yFocusedNode(A11yNode& out) const;
+    void dumpA11yJson(std::string& out) const;
+    void injectClick(Id id);
+    void injectKey(Key key, u8 mods = ModNone);
+    void injectText(Str utf8);
+    void setStrictIds(bool enabled);
+    bool strictIds() const;
+    bool isTouchActive() const;
+    f32 pinchDelta() const;
+    Pad safeAreaInsets() const;
 
     StateStore& stateStore();
     const StateStore& stateStore() const;
+    void setEventLogEnabled(bool enabled);
+    bool eventLogEnabled() const;
     void logEvent(Str text);
     u32 eventLogCount() const;
     Str eventLogItem(u32 idx) const;

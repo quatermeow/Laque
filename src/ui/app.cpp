@@ -8,11 +8,16 @@
 #if defined(_WIN32)
 #include "platform/win32/internal.h"
 #include "text/dwrite/internal.h"
+#elif defined(__ANDROID__)
+#include "platform/android/platform.h"
+#include "text/ttf/font.h"
 #elif defined(__linux__)
 #include "platform/linux/platform.h"
 #include "platform/null/platform.h"
+#include "text/ttf/font.h"
 #else
 #include "platform/null/platform.h"
+#include "text/ttf/font.h"
 #endif
 
 namespace laque {
@@ -22,6 +27,8 @@ namespace {
 Platform* allocPlatform() {
 #if defined(_WIN32)
     return createWin32Platform();
+#elif defined(__ANDROID__)
+    return createAndroidPlatform();
 #elif defined(__linux__)
     return createLinuxPlatform();
 #else
@@ -33,7 +40,7 @@ TextEngine* allocTextEngine() {
 #if defined(_WIN32)
     return createDWriteTextEngine();
 #else
-    return createNullTextEngine();
+    return createTtfTextEngine();
 #endif
 }
 
@@ -46,10 +53,16 @@ Renderer* allocRenderer(Backend b) {
     case Backend::OpenGL: return createGLRenderer();
     case Backend::Vulkan: return createVulkanRenderer();
     case Backend::Null: return createNullRenderer();
+    case Backend::OpenGLES:
     case Backend::Auto: return nullptr;
     }
+#elif defined(__ANDROID__)
+    if (b == Backend::OpenGLES) return createGLESRenderer();
+    if (b == Backend::Vulkan) return createVulkanRenderer();
+    if (b == Backend::Null) return createNullRenderer();
 #elif defined(__linux__)
     if (b == Backend::OpenGL) return createLinuxGLRenderer();
+    if (b == Backend::Vulkan) return createVulkanRenderer();
     if (b == Backend::Null) return createNullRenderer();
 #else
     if (b == Backend::Null || b == Backend::Auto) return createNullRenderer();
@@ -62,6 +75,8 @@ struct WindowSlot {
     bool frameless = false;
     bool vsync = true;
     bool overlay = false;
+    bool ownsText = true;
+    bool dirty = true;
     f32 resizeBorder = 6.0f;
     f64 lastTime = 0.0;
     Platform* platform = nullptr;
@@ -80,21 +95,42 @@ struct WindowSlot {
     void destroyResources() {
         if (ctx) { delete ctx; ctx = nullptr; }
         if (renderer) { renderer->shutdown(); delete renderer; renderer = nullptr; }
-        if (text) { text->shutdown(); delete text; text = nullptr; }
+        if (text && ownsText) { text->shutdown(); delete text; }
+        text = nullptr;
         if (platform) { platform->destroy(); delete platform; platform = nullptr; }
     }
 
-    void pumpAndRender(const std::function<void(Context&)>& fn) {
-        if (!platform || !renderer || !text || !ctx || !fn) return;
+    bool pumpEvents() {
+        if (!platform || !renderer || !ctx) return false;
+        bool hadResize = false;
+        u32 rw = 0, rh = 0;
+        bool hadEvents = false;
         Event evBuf[64];
         while (u32 n = platform->popEvents(evBuf, 64)) {
+            hadEvents = true;
             for (u32 i = 0; i < n; ++i) {
                 if (evBuf[i].kind == EventKind::Resize) {
-                    renderer->resize(static_cast<u32>(evBuf[i].x), static_cast<u32>(evBuf[i].y));
+                    hadResize = true;
+                    rw = static_cast<u32>(evBuf[i].x);
+                    rh = static_cast<u32>(evBuf[i].y);
+                } else if (evBuf[i].kind == EventKind::SurfaceLost) {
+                    renderer->suspendSurface();
+                } else if (evBuf[i].kind == EventKind::SurfaceCreated) {
+                    renderer->recreateSurface(platform->nativeHandle(), static_cast<u32>(evBuf[i].x), static_cast<u32>(evBuf[i].y));
                 }
                 ctx->pushEvent(evBuf[i]);
             }
         }
+        if (hadResize && rw > 0 && rh > 0) {
+            renderer->resize(rw, rh);
+        }
+        if (hadEvents) dirty = true;
+        return hadEvents;
+    }
+
+    void pumpAndRender(const std::function<void(Context&)>& fn) {
+        if (!platform || !renderer || !text || !ctx || !fn) return;
+        pumpEvents();
         f64 now = platform->timeSeconds();
         f32 dt = static_cast<f32>(now - lastTime);
         if (dt <= 0.0001f) dt = 1.0f / 60.0f;
@@ -112,6 +148,8 @@ struct WindowSlot {
         renderer->render(ctx->drawList());
         if (text->atlasDirty()) text->clearAtlasDirty();
         renderer->present(vsync);
+        platform->show();
+        dirty = false;
     }
 };
 
@@ -155,8 +193,10 @@ struct App::Impl {
             return true;
         };
         if (pref == Backend::Auto) {
-#if defined(__linux__)
-            const Backend order[] = { Backend::OpenGL, Backend::Null };
+#if defined(__ANDROID__)
+            const Backend order[] = { Backend::OpenGLES, Backend::Vulkan, Backend::Null };
+#elif defined(__linux__)
+            const Backend order[] = { Backend::OpenGL, Backend::Vulkan, Backend::Null };
 #else
             const Backend order[] = { Backend::D3D11, Backend::OpenGL, Backend::D3D12, Backend::D3D9, Backend::Vulkan, Backend::Null };
 #endif
@@ -183,6 +223,8 @@ bool App::init(const AppConfig& config) {
     s.main.frameless = config.frameless;
     s.main.vsync = config.vsync;
     s.main.overlay = config.overlay;
+    s.main.ownsText = true;
+    s.main.dirty = true;
     s.main.resizeBorder = config.resizeBorder;
 
     s.main.platform = allocPlatform();
@@ -237,6 +279,7 @@ WindowId App::createWindow(const WindowDesc& desc, const std::function<void(Cont
     slot->frameless = desc.frameless;
     slot->vsync = false;
     slot->overlay = desc.overlay;
+    slot->dirty = true;
     slot->resizeBorder = s.config.resizeBorder;
     slot->build = build;
 
@@ -244,20 +287,43 @@ WindowId App::createWindow(const WindowDesc& desc, const std::function<void(Cont
     wd.primary = false;
 
     slot->platform = allocPlatform();
-    slot->text = allocTextEngine();
-    if (!slot->platform->create(wd) || !slot->text->init(slot->platform->dpiScale())) {
+    if (!slot->platform->create(wd)) {
         slot->destroyResources();
         delete slot;
         return kNoWindow;
     }
-    Backend chosen = s.activeBackend;
-    if (!s.initSlotRenderer(*slot, s.activeBackend, desc.overlay, chosen)) {
-        if (!s.initSlotRenderer(*slot, Backend::Null, desc.overlay, chosen)) {
+    if (s.main.text) {
+        slot->text = s.main.text;
+        slot->ownsText = false;
+    } else {
+        slot->text = allocTextEngine();
+        slot->ownsText = true;
+        if (!slot->text->init(slot->platform->dpiScale())) {
             slot->destroyResources();
             delete slot;
             return kNoWindow;
         }
     }
+
+    Vec2 sz = slot->platform->clientSize();
+    if (s.main.renderer) {
+        slot->renderer = s.main.renderer->createChild(
+            slot->platform->nativeHandle(),
+            static_cast<u32>(sz.x),
+            static_cast<u32>(sz.y),
+            desc.overlay);
+    }
+    if (!slot->renderer) {
+        Backend chosen = s.activeBackend;
+        if (!s.initSlotRenderer(*slot, s.activeBackend, desc.overlay, chosen)) {
+            if (!s.initSlotRenderer(*slot, Backend::Null, desc.overlay, chosen)) {
+                slot->destroyResources();
+                delete slot;
+                return kNoWindow;
+            }
+        }
+    }
+
     slot->ctx = new Context(*slot->platform, *slot->renderer, *slot->text);
     if (s.main.ctx) {
         slot->ctx->setTheme(s.main.ctx->theme());
@@ -319,7 +385,10 @@ Renderer* App::windowRenderer(WindowId id) {
 }
 
 void App::setWindowBuild(WindowId id, const std::function<void(Context&)>& build) {
-    if (WindowSlot* w = m_impl->findSlot(id)) w->build = build;
+    if (WindowSlot* w = m_impl->findSlot(id)) {
+        w->build = build;
+        w->dirty = true;
+    }
 }
 
 bool App::renderWindow(WindowId id, const std::function<void(Context&)>& build) {
@@ -344,17 +413,26 @@ void App::run(const std::function<void(Context&)>& build) {
     Impl& s = *m_impl;
     s.main.pumpAndRender(build);
     while (s.main.platform && !s.main.platform->shouldClose()) {
-        bool needDraw = s.main.ctx && s.main.ctx->needsRedraw();
+        bool mainNeed = s.main.dirty || (s.main.ctx && s.main.ctx->needsRedraw());
+        bool anyNeed = mainNeed;
+        u32 waitMs = s.main.ctx ? s.main.ctx->nextWakeMs(500u) : 500u;
         for (WindowSlot* w : s.extras) {
-            if (w && w->ctx && w->ctx->needsRedraw()) needDraw = true;
+            if (!w || !w->ctx) continue;
+            if (w->dirty || w->ctx->needsRedraw()) anyNeed = true;
+            u32 wm = w->ctx->nextWakeMs(500u);
+            if (wm < waitMs) waitMs = wm;
         }
-        if (needDraw) {
+        if (anyNeed) {
             s.main.platform->pollEvents();
         } else {
-            s.main.platform->waitEvents(250);
+            s.main.platform->waitEvents(waitMs);
         }
         if (s.main.platform->shouldClose()) break;
-        s.main.pumpAndRender(build);
+
+        bool mainEv = s.main.pumpEvents();
+        if (mainEv || mainNeed || (s.main.ctx && s.main.ctx->needsRedraw()) || (s.main.ctx && s.main.ctx->nextWakeMs(1u) == 0u)) {
+            s.main.pumpAndRender(build);
+        }
 
         for (size_t i = 0; i < s.extras.size();) {
             WindowSlot* w = s.extras[i];
@@ -363,7 +441,10 @@ void App::run(const std::function<void(Context&)>& build) {
                 s.extras.erase(s.extras.begin() + static_cast<ptrdiff_t>(i));
                 continue;
             }
-            if (w->build) w->pumpAndRender(w->build);
+            bool ev = w->pumpEvents();
+            if (w->build && (ev || w->dirty || (w->ctx && w->ctx->needsRedraw()) || (w->ctx && w->ctx->nextWakeMs(1u) == 0u))) {
+                w->pumpAndRender(w->build);
+            }
             ++i;
         }
     }
@@ -371,15 +452,7 @@ void App::run(const std::function<void(Context&)>& build) {
 
 bool App::captureFrame(const std::function<void(Context&)>& build, Str path) {
     Impl& s = *m_impl;
-    Event evBuf[64];
-    while (u32 n = s.main.platform->popEvents(evBuf, 64)) {
-        for (u32 i = 0; i < n; ++i) {
-            if (evBuf[i].kind == EventKind::Resize) {
-                s.main.renderer->resize(static_cast<u32>(evBuf[i].x), static_cast<u32>(evBuf[i].y));
-            }
-            s.main.ctx->pushEvent(evBuf[i]);
-        }
-    }
+    s.main.pumpEvents();
     Vec2 sz = s.main.platform->clientSize();
     f32 dpi = s.main.platform->dpiScale();
     if (sz.x < 1.0f || sz.y < 1.0f) return false;

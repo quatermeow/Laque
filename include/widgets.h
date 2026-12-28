@@ -376,4 +376,35 @@ bool textLink(Context& ui, Str label);
 void helpMarker(Context& ui, Str tipText);
 void flowGrid(Context& ui, f32 minColW, f32 gap, i32 count, const std::function<void(i32)>& itemFn);
 
+struct ListClipper {
+    i32 count = 0;
+    i32 first = 0;
+    i32 last = 0;
+    f32 itemHeight = 24.0f;
+    f32 padTop = 0.0f;
+    f32 padBottom = 0.0f;
+
+    void begin(i32 totalCount, f32 rowH, f32 scrollY, f32 viewH, i32 overscan = 2) {
+        count = totalCount > 0 ? totalCount : 0;
+        itemHeight = rowH > 1.0f ? rowH : 1.0f;
+        if (count == 0) { first = 0; last = 0; padTop = 0.0f; padBottom = 0.0f; return; }
+        i32 f = static_cast<i32>(scrollY / itemHeight) - overscan;
+        if (f < 0) f = 0;
+        i32 l = static_cast<i32>((scrollY + viewH) / itemHeight) + 1 + overscan;
+        if (l > count) l = count;
+        if (l < f) l = f;
+        first = f;
+        last = l;
+        padTop = static_cast<f32>(first) * itemHeight;
+        padBottom = static_cast<f32>(count - last) * itemHeight;
+    }
+
+    template <typename Fn>
+    void each(Context& ui, Fn&& rowFn) const {
+        if (padTop > 0.5f) ui.box(Style{}.height(padTop));
+        for (i32 i = first; i < last; ++i) rowFn(i);
+        if (padBottom > 0.5f) ui.box(Style{}.height(padBottom));
+    }
+};
+
 }

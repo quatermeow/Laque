@@ -213,7 +213,6 @@ public:
                 glapi::drawGLFxShader(m_fx, list, list.shaderCalls[cmd.offset]);
             }
         }
-        glFinish();
     }
 
     void present(bool vsync) override {
@@ -242,6 +241,46 @@ public:
         glTexImage2D(GL_TEXTURE_2D, 0, glapi::kSrgbAlpha, static_cast<GLsizei>(width), static_cast<GLsizei>(height), 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
         m_fx.textures.push_back({ id, width, height });
         return static_cast<TextureId>(m_fx.textures.size());
+    }
+    bool updateTextureRgba(TextureId tex, u32 width, u32 height, const u8* rgba) override {
+        if (!m_rc || tex == kNoTexture || tex > m_fx.textures.size() || !rgba || width == 0 || height == 0) return false;
+        wglMakeCurrent(m_hdc, m_rc);
+        auto& t = m_fx.textures[tex - 1];
+        if (!t.id) return false;
+        glBindTexture(GL_TEXTURE_2D, t.id);
+        if (t.w != width || t.h != height) {
+            glTexImage2D(GL_TEXTURE_2D, 0, glapi::kSrgbAlpha, static_cast<GLsizei>(width), static_cast<GLsizei>(height), 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+            t.w = width; t.h = height;
+        } else {
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, static_cast<GLsizei>(width), static_cast<GLsizei>(height), GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+        }
+        return true;
+    }
+    TextureId createTextureFloat(u32 width, u32 height, const f32* rgba) override {
+        if (!m_rc || width == 0 || height == 0 || !rgba) return kNoTexture;
+        wglMakeCurrent(m_hdc, m_rc);
+        GLuint id = 0; glGenTextures(1, &id); glBindTexture(GL_TEXTURE_2D, id);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, glapi::kClampToEdge);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, glapi::kClampToEdge);
+        glTexImage2D(GL_TEXTURE_2D, 0, 0x8814, static_cast<GLsizei>(width), static_cast<GLsizei>(height), 0, GL_RGBA, GL_FLOAT, rgba);
+        m_fx.textures.push_back({ id, width, height });
+        return static_cast<TextureId>(m_fx.textures.size());
+    }
+    bool updateTextureFloat(TextureId tex, u32 width, u32 height, const f32* rgba) override {
+        if (!m_rc || tex == kNoTexture || tex > m_fx.textures.size() || !rgba || width == 0 || height == 0) return false;
+        wglMakeCurrent(m_hdc, m_rc);
+        auto& t = m_fx.textures[tex - 1];
+        if (!t.id) return false;
+        glBindTexture(GL_TEXTURE_2D, t.id);
+        if (t.w != width || t.h != height) {
+            glTexImage2D(GL_TEXTURE_2D, 0, 0x8814, static_cast<GLsizei>(width), static_cast<GLsizei>(height), 0, GL_RGBA, GL_FLOAT, rgba);
+            t.w = width; t.h = height;
+        } else {
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, static_cast<GLsizei>(width), static_cast<GLsizei>(height), GL_RGBA, GL_FLOAT, rgba);
+        }
+        return true;
     }
     TextureId loadTexture(Str path) override {
         u32 w = 0, h = 0; std::vector<u8> rgba;
@@ -301,7 +340,7 @@ private:
                 m_qVerts.push_back({ cx + lx * ca - ly * sa, cy + lx * sa + ly * ca, r0, g0, b0, a0,
                     q.x, q.y, q.w, q.h, q.radTL, q.radTR, q.radBR, q.radBL, q.bdrT, q.bdrR, q.bdrB, q.bdrL,
                     r1, g1, b1, a1, q.clipX, q.clipY, q.clipW, q.clipH, q.clipRadTL, q.clipRadTR, q.clipRadBR, q.clipRadBL,
-                    q.u0, q.v0, q.u1, q.v1, static_cast<f32>(q.kind), q.opacity * ops.quadOp[i], q.gradMode, static_cast<f32>(q.texId),
+                    q.u0, q.v0, q.u1, q.v1, static_cast<f32>(q.kind), q.opacity * ops.quadOp[i], q.gradMode, q.cornerSmooth,
                     q.shdOx, q.shdOy, q.shdBlur, q.shdSpread, q.rotRad, q.scaleX, q.scaleY, gAng, br, bg, bb, ba });
             }
         }
@@ -350,7 +389,10 @@ private:
         }
         if (list.atlasDirty) {
             glBindTexture(GL_TEXTURE_2D, m_atlas); glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, static_cast<GLsizei>(m_atlasW), static_cast<GLsizei>(m_atlasH), glapi::kRed, GL_UNSIGNED_BYTE, list.atlasData);
+            u32 y0 = (list.atlasDirtyY1 > list.atlasDirtyY0 && list.atlasDirtyY1 <= m_atlasH) ? list.atlasDirtyY0 : 0u;
+            u32 y1 = (list.atlasDirtyY1 > list.atlasDirtyY0 && list.atlasDirtyY1 <= m_atlasH) ? list.atlasDirtyY1 : m_atlasH;
+            const u8* src = list.atlasData + static_cast<size_t>(y0) * m_atlasW;
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, static_cast<GLint>(y0), static_cast<GLsizei>(m_atlasW), static_cast<GLsizei>(y1 - y0), glapi::kRed, GL_UNSIGNED_BYTE, src);
         }
     }
 

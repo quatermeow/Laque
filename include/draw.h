@@ -198,6 +198,10 @@ struct DrawList {
     const u8* atlasData = nullptr;
     u32 atlasW = 0;
     u32 atlasH = 0;
+    u32 atlasDirtyX0 = 0;
+    u32 atlasDirtyY0 = 0;
+    u32 atlasDirtyX1 = 0;
+    u32 atlasDirtyY1 = 0;
     bool atlasDirty = false;
 };
 

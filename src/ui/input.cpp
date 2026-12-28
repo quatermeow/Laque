@@ -18,16 +18,125 @@ void ContextImpl::processFrameEvents() {
         keyConsumedState[i] = false;
     }
     doubleClick = false;
+    pinchDelta = 0.0f;
     prevMouse = mouse;
 
     for (const Event& ev : frameEvents) {
         switch (ev.kind) {
         case EventKind::MouseMove:
             mouse = { ev.x, ev.y };
+            touchActive = false;
             break;
         case EventKind::MouseLeave:
             mouse = { -10000.0f, -10000.0f };
             break;
+        case EventKind::TouchDown: {
+            touchActive = true;
+            Vec2 pt = { ev.x, ev.y };
+            if (primaryTouchId < 0) {
+                primaryTouchId = ev.pointerId;
+                primaryTouchPos = pt;
+                touchStartPos = pt;
+                touchVel = {};
+                touchDragging = true;
+                touchScrollLocked = false;
+                touchScrollId = kNoId;
+                mouse = pt;
+                mouseDownState[0] = true;
+                mousePressedState[0] = true;
+                f32 dist = std::fabs(ev.x - lastClickPos.x) + std::fabs(ev.y - lastClickPos.y);
+                if (totalTime - lastClickTime < 0.36 && dist < 14.0f) {
+                    doubleClick = true;
+                    lastClickTime = -10.0;
+                } else {
+                    lastClickTime = totalTime;
+                    lastClickPos = pt;
+                }
+            } else if (secondaryTouchId < 0 && ev.pointerId != primaryTouchId) {
+                secondaryTouchId = ev.pointerId;
+                secondaryTouchPos = pt;
+                prevPinchDist = std::hypot(pt.x - primaryTouchPos.x, pt.y - primaryTouchPos.y);
+            }
+            break;
+        }
+        case EventKind::TouchMove: {
+            touchActive = true;
+            Vec2 pt = { ev.x, ev.y };
+            if (ev.pointerId == primaryTouchId) {
+                Vec2 d = pt - primaryTouchPos;
+                primaryTouchPos = pt;
+                mouse = pt;
+                if (touchDragging) {
+                    f32 moved = std::hypot(pt.x - touchStartPos.x, pt.y - touchStartPos.y);
+                    if (!touchScrollLocked && moved > 10.0f && activeDragId == kNoId && activeBarId == kNoId) {
+                        for (i32 i = static_cast<i32>(prevHits.size()) - 1; i >= 0; --i) {
+                            const HitEntry& h = prevHits[static_cast<size_t>(i)];
+                            if (!h.scrollY && !h.scrollX) continue;
+                            if (!h.clip.contains(touchStartPos) || !h.rect.contains(touchStartPos)) continue;
+                            if (WidgetState* ws = states.find(h.id)) {
+                                if ((h.scrollY && ws->contentH > ws->viewH) || (h.scrollX && ws->contentW > ws->viewW)) {
+                                    touchScrollId = h.id;
+                                    touchScrollLocked = true;
+                                    pressedId = kNoId;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    if (touchScrollLocked && touchScrollId != kNoId) {
+                        if (WidgetState* ws = states.find(touchScrollId)) {
+                            f32 maxSX = ws->contentW > ws->viewW ? ws->contentW - ws->viewW : 0.0f;
+                            f32 maxSY = ws->contentH > ws->viewH ? ws->contentH - ws->viewH : 0.0f;
+                            if (ws->scrollY) ws->sy = clampf(ws->sy - d.y, 0.0f, maxSY);
+                            if (ws->scrollX) ws->sx = clampf(ws->sx - d.x, 0.0f, maxSX);
+                            f32 invDt = dt > 0.001f ? (1.0f / (dt * 4.5f)) : 12.0f;
+                            touchVel = { -d.x * invDt, -d.y * invDt };
+                            ws->velX = 0.0f;
+                            ws->velY = 0.0f;
+                            redrawRequested = true;
+                        }
+                    }
+                }
+            } else if (ev.pointerId == secondaryTouchId) {
+                secondaryTouchPos = pt;
+            }
+            if (primaryTouchId >= 0 && secondaryTouchId >= 0) {
+                f32 dist = std::hypot(secondaryTouchPos.x - primaryTouchPos.x, secondaryTouchPos.y - primaryTouchPos.y);
+                if (prevPinchDist > 1.0f) {
+                    pinchDelta += (dist - prevPinchDist) / prevPinchDist;
+                    redrawRequested = true;
+                }
+                prevPinchDist = dist;
+            }
+            break;
+        }
+        case EventKind::TouchUp:
+        case EventKind::TouchCancel: {
+            bool cancel = (ev.kind == EventKind::TouchCancel);
+            if (ev.pointerId == primaryTouchId) {
+                mouse = { ev.x, ev.y };
+                if (touchScrollLocked && touchScrollId != kNoId && !cancel) {
+                    if (WidgetState* ws = states.find(touchScrollId)) {
+                        ws->velX = clampf(touchVel.x, -900.0f, 900.0f);
+                        ws->velY = clampf(touchVel.y, -900.0f, 900.0f);
+                    }
+                }
+                mouseDownState[0] = false;
+                if (cancel || touchScrollLocked) pressedId = kNoId;
+                else mouseReleasedState[0] = true;
+                primaryTouchId = -1;
+                touchDragging = false;
+                touchScrollLocked = false;
+                touchScrollId = kNoId;
+                touchVel = {};
+                prevPinchDist = 0.0f;
+                redrawRequested = true;
+            } else if (ev.pointerId == secondaryTouchId) {
+                secondaryTouchId = -1;
+                prevPinchDist = 0.0f;
+            }
+            break;
+        }
         case EventKind::MouseDown: {
             mouse = { ev.x, ev.y };
             u8 b = static_cast<u8>(ev.button);
@@ -71,7 +180,7 @@ void ContextImpl::processFrameEvents() {
                 keyPressedWithMods[k] = true;
             }
             mods = ev.mods;
-            if (owner && k > 0) {
+            if (owner && k > 0 && eventLogOn) {
                 std::string msg = "Key: " + formatShortcut(ev.key, ev.mods);
                 owner->logEvent(msg);
             }
@@ -102,6 +211,10 @@ void ContextImpl::processFrameEvents() {
         case EventKind::Resize:
         case EventKind::DpiChange:
         case EventKind::FocusGained:
+        case EventKind::SurfaceLost:
+        case EventKind::SurfaceCreated:
+        case EventKind::AppPaused:
+        case EventKind::AppResumed:
             break;
         }
     }

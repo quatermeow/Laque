@@ -25,11 +25,13 @@ void metricsWindow(Context& ui, bool& open) {
         char b0[96];
         std::snprintf(b0, sizeof(b0), "%.0f fps  %.2f ms  %u nodes", fs.fps, fs.frameMs, fs.nodes);
         ui.text(b0, TextStyle{}.mono().sz(11.0f).col(t.accent));
-        std::snprintf(b0, sizeof(b0), "Q:%u  G:%u  T:%u  B:%u", fs.quads, fs.glyphs, fs.tris, fs.blurPasses);
+        std::snprintf(b0, sizeof(b0), "Q:%u  G:%u  T:%u  Cmd:%u  B:%u", fs.quads, fs.glyphs, fs.tris, fs.drawCmds, fs.blurPasses);
         ui.text(b0, TextStyle{}.mono().sz(10.5f).col(t.muted));
-        std::snprintf(b0, sizeof(b0), "Atlas: %ux%u  Shortcuts: %zu",
-            ui.textEngine().atlasWidth(), ui.textEngine().atlasHeight(), ui.shortcuts().entries().size());
+        std::snprintf(b0, sizeof(b0), "Arena: %uKB / peak %uKB (%up)", fs.arenaBytes / 1024u, fs.arenaPeakBytes / 1024u, fs.arenaPages);
         ui.text(b0, TextStyle{}.mono().sz(10.5f).col(t.subtle));
+        std::snprintf(b0, sizeof(b0), "Atlas: %ux%u  Keys: %zu  DupID: %u",
+            ui.textEngine().atlasWidth(), ui.textEngine().atlasHeight(), ui.shortcuts().entries().size(), fs.dupIds);
+        ui.text(b0, TextStyle{}.mono().sz(10.5f).col(fs.dupIds > 0 ? t.warn : t.subtle));
         sparkline(ui, { ordered, 64 }, 0.0f, 33.3f, 44.0f, t.accent, t.accent.withAlpha(0.18f));
     });
 }
@@ -70,6 +72,7 @@ void styleEditor(Context& ui, bool& open) {
 }
 
 void eventLogWindow(Context& ui, bool& open) {
+    ui.setEventLogEnabled(open);
     if (!open) return;
     const Theme& t = ui.theme();
     u32 cnt = ui.eventLogCount();

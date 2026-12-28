@@ -1,66 +1,36 @@
+#include "render/d3d11/bcbackdrop.h"
+#include "render/d3d11/bcimage.h"
+#include "render/d3d11/bcinset.h"
+#include "render/d3d11/bcpost.h"
+#include "render/d3d11/bcquadvs.h"
+#include "render/d3d11/bcshadow.h"
+#include "render/d3d11/bcsolid.h"
+#include "render/d3d11/bcsolidnb.h"
+#include "render/d3d11/bctext.h"
 #include "render/d3d11/internal.h"
-#include "render/d3d11/postshaders.h"
-#include "render/d3d11/shaders.h"
-#include "render/d3d11/textshaders.h"
-#include <d3dcompiler.h>
-#include <cstring>
 
 namespace laque {
 
-namespace {
-
-ID3DBlob* compileHlsl(const char* src, const char* entry, const char* target) {
-    ID3DBlob* code = nullptr;
-    ID3DBlob* err = nullptr;
-    HRESULT hr = D3DCompile(
-        src, std::strlen(src), nullptr, nullptr, nullptr,
-        entry, target, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &err);
-    if (err) err->Release();
-    if (FAILED(hr)) {
-        if (code) code->Release();
-        return nullptr;
-    }
-    return code;
-}
-
-}
-
 bool initD3D11Pipelines(D3D11State& st) {
-    ID3DBlob* qvs = compileHlsl(kQuadShaderSrc, "vsMain", "vs_5_0");
-    ID3DBlob* qps = compileHlsl(kQuadShaderSrc, "psMain", "ps_5_0");
-    ID3DBlob* gvs = compileHlsl(kGlyphShaderSrc, "vsMain", "vs_5_0");
-    ID3DBlob* gps = compileHlsl(kGlyphShaderSrc, "psMain", "ps_5_0");
-    ID3DBlob* tvs = compileHlsl(kTriShaderSrc, "vsMain", "vs_5_0");
-    ID3DBlob* tps = compileHlsl(kTriShaderSrc, "psMain", "ps_5_0");
-    ID3DBlob* fvs = compileHlsl(kBlurShaderSrc, "vsFull", "vs_5_0");
-    ID3DBlob* bpsD = compileHlsl(kBlurShaderSrc, "psDown", "ps_5_0");
-    ID3DBlob* bpsU = compileHlsl(kBlurShaderSrc, "psUp", "ps_5_0");
-    ID3DBlob* svs = compileHlsl(kShaderBoxVSSrc, "vsShaderBox", "vs_5_0");
-    ID3DBlob* blT = compileHlsl(kBloomShaderSrc, "psThreshold", "ps_5_0");
-    ID3DBlob* blC = compileHlsl(kBloomShaderSrc, "psComposite", "ps_5_0");
-    ID3DBlob* lcP = compileHlsl(kLayerCompShaderSrc, "psLayerComp", "ps_5_0");
-
-    if (!qvs || !qps || !gvs || !gps || !tvs || !tps || !fvs || !bpsD || !bpsU || !svs || !blT || !blC || !lcP) {
-        auto relB = [](ID3DBlob* b) { if (b) b->Release(); };
-        relB(qvs); relB(qps); relB(gvs); relB(gps);
-        relB(tvs); relB(tps); relB(fvs); relB(bpsD); relB(bpsU);
-        relB(svs); relB(blT); relB(blC); relB(lcP);
-        return false;
-    }
-
-    st.device->CreateVertexShader(qvs->GetBufferPointer(), qvs->GetBufferSize(), nullptr, &st.quadVS);
-    st.device->CreatePixelShader(qps->GetBufferPointer(), qps->GetBufferSize(), nullptr, &st.quadPS);
-    st.device->CreateVertexShader(gvs->GetBufferPointer(), gvs->GetBufferSize(), nullptr, &st.glyphVS);
-    st.device->CreatePixelShader(gps->GetBufferPointer(), gps->GetBufferSize(), nullptr, &st.glyphPS);
-    st.device->CreateVertexShader(tvs->GetBufferPointer(), tvs->GetBufferSize(), nullptr, &st.triVS);
-    st.device->CreatePixelShader(tps->GetBufferPointer(), tps->GetBufferSize(), nullptr, &st.triPS);
-    st.device->CreateVertexShader(fvs->GetBufferPointer(), fvs->GetBufferSize(), nullptr, &st.fullVS);
-    st.device->CreatePixelShader(bpsD->GetBufferPointer(), bpsD->GetBufferSize(), nullptr, &st.blurDownPS);
-    st.device->CreatePixelShader(bpsU->GetBufferPointer(), bpsU->GetBufferSize(), nullptr, &st.blurUpPS);
-    st.device->CreateVertexShader(svs->GetBufferPointer(), svs->GetBufferSize(), nullptr, &st.shaderBoxVS);
-    st.device->CreatePixelShader(blT->GetBufferPointer(), blT->GetBufferSize(), nullptr, &st.bloomThreshPS);
-    st.device->CreatePixelShader(blC->GetBufferPointer(), blC->GetBufferSize(), nullptr, &st.bloomCompPS);
-    st.device->CreatePixelShader(lcP->GetBufferPointer(), lcP->GetBufferSize(), nullptr, &st.layerCompPS);
+    using namespace d3d11bc;
+    st.device->CreateVertexShader(kQuadVS, sizeof(kQuadVS), nullptr, &st.quadVS);
+    st.device->CreatePixelShader(kQuadSolidPS, sizeof(kQuadSolidPS), nullptr, &st.quadSolidPS);
+    st.device->CreatePixelShader(kQuadSolidNBPS, sizeof(kQuadSolidNBPS), nullptr, &st.quadSolidNBPS);
+    st.device->CreatePixelShader(kQuadShadowPS, sizeof(kQuadShadowPS), nullptr, &st.quadShadowPS);
+    st.device->CreatePixelShader(kQuadInsetPS, sizeof(kQuadInsetPS), nullptr, &st.quadInsetPS);
+    st.device->CreatePixelShader(kQuadImagePS, sizeof(kQuadImagePS), nullptr, &st.quadImagePS);
+    st.device->CreatePixelShader(kQuadBackdropPS, sizeof(kQuadBackdropPS), nullptr, &st.quadBackdropPS);
+    st.device->CreateVertexShader(kGlyphVS, sizeof(kGlyphVS), nullptr, &st.glyphVS);
+    st.device->CreatePixelShader(kGlyphPS, sizeof(kGlyphPS), nullptr, &st.glyphPS);
+    st.device->CreateVertexShader(kTriVS, sizeof(kTriVS), nullptr, &st.triVS);
+    st.device->CreatePixelShader(kTriPS, sizeof(kTriPS), nullptr, &st.triPS);
+    st.device->CreateVertexShader(kFullVS, sizeof(kFullVS), nullptr, &st.fullVS);
+    st.device->CreatePixelShader(kBlurDownPS, sizeof(kBlurDownPS), nullptr, &st.blurDownPS);
+    st.device->CreatePixelShader(kBlurUpPS, sizeof(kBlurUpPS), nullptr, &st.blurUpPS);
+    st.device->CreateVertexShader(kShaderBoxVS, sizeof(kShaderBoxVS), nullptr, &st.shaderBoxVS);
+    st.device->CreatePixelShader(kBloomThreshPS, sizeof(kBloomThreshPS), nullptr, &st.bloomThreshPS);
+    st.device->CreatePixelShader(kBloomCompPS, sizeof(kBloomCompPS), nullptr, &st.bloomCompPS);
+    st.device->CreatePixelShader(kLayerCompPS, sizeof(kLayerCompPS), nullptr, &st.layerCompPS);
 
     D3D11_INPUT_ELEMENT_DESC layout[] = {
         { "POSITION", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0 },
@@ -69,13 +39,7 @@ bool initD3D11Pipelines(D3D11State& st) {
         { "TEXCOORD", 1, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 28, D3D11_INPUT_PER_VERTEX_DATA, 0 },
         { "TEXCOORD", 2, DXGI_FORMAT_R32_FLOAT, 0, 44, D3D11_INPUT_PER_VERTEX_DATA, 0 },
     };
-    st.device->CreateInputLayout(layout, 5, tvs->GetBufferPointer(), tvs->GetBufferSize(), &st.triLayout);
-
-    qvs->Release(); qps->Release();
-    gvs->Release(); gps->Release();
-    tvs->Release(); tps->Release();
-    fvs->Release(); bpsD->Release(); bpsU->Release();
-    svs->Release(); blT->Release(); blC->Release(); lcP->Release();
+    st.device->CreateInputLayout(layout, 5, kTriVS, sizeof(kTriVS), &st.triLayout);
 
     D3D11_BLEND_DESC bd{};
     bd.RenderTarget[0].BlendEnable = TRUE;
@@ -160,13 +124,20 @@ bool initD3D11Pipelines(D3D11State& st) {
     cbd.ByteWidth = sizeof(DrawConstants);
     st.device->CreateBuffer(&cbd, nullptr, &st.drawCB);
 
+    st.drawRingCap = 256;
+    cbd.ByteWidth = st.drawRingCap * 256u;
+    st.device->CreateBuffer(&cbd, nullptr, &st.drawRingCB);
+
     cbd.ByteWidth = (sizeof(ShaderCallConstants) + 15u) & ~15u;
     st.device->CreateBuffer(&cbd, nullptr, &st.shaderCB);
 
     cbd.ByteWidth = 16;
     st.device->CreateBuffer(&cbd, nullptr, &st.layerCB);
 
-    return st.quadVS && st.quadPS && st.glyphVS && st.glyphPS && st.triVS && st.triPS && st.triLayout && st.shaderBoxVS && st.layerCompPS;
+    return st.quadVS && st.quadSolidPS && st.quadSolidNBPS && st.quadShadowPS &&
+           st.quadInsetPS && st.quadImagePS && st.quadBackdropPS &&
+           st.glyphVS && st.glyphPS && st.triVS && st.triPS && st.triLayout &&
+           st.fullVS && st.shaderBoxVS && st.layerCompPS;
 }
 
 void releaseD3D11Pipelines(D3D11State& st) {
@@ -174,11 +145,14 @@ void releaseD3D11Pipelines(D3D11State& st) {
     rel(st.quadBuf); rel(st.quadSrv); st.quadCap = 0;
     rel(st.glyphBuf); rel(st.glyphSrv); st.glyphCap = 0;
     rel(st.triBuf); st.triCap = 0;
-    rel(st.frameCB); rel(st.blurCB); rel(st.bloomCB); rel(st.drawCB); rel(st.shaderCB); rel(st.layerCB);
+    rel(st.frameCB); rel(st.blurCB); rel(st.bloomCB); rel(st.drawCB);
+    rel(st.drawRingCB); st.drawRingCap = 0; st.drawRingCursor = 0;
+    rel(st.shaderCB); rel(st.layerCB);
     rel(st.linearClamp); rel(st.depthOff); rel(st.raster);
     rel(st.blendPremul); rel(st.blendAdditive); rel(st.blendScreen); rel(st.blendMultiply); rel(st.blendReplace);
     rel(st.triLayout);
-    rel(st.quadVS); rel(st.quadPS);
+    rel(st.quadVS); rel(st.quadSolidPS); rel(st.quadSolidNBPS);
+    rel(st.quadShadowPS); rel(st.quadInsetPS); rel(st.quadImagePS); rel(st.quadBackdropPS);
     rel(st.glyphVS); rel(st.glyphPS);
     rel(st.triVS); rel(st.triPS);
     rel(st.fullVS); rel(st.shaderBoxVS);

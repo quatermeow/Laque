@@ -178,6 +178,20 @@ struct ContextImpl {
     ShortcutScope activeShortcutScope = ShortcutScope::Global;
     ShortcutMap shortcutMap;
     bool a11yEnabledFlag = false;
+    bool strictIdsFlag = false;
+    bool prevSoftKbd = false;
+    i32 primaryTouchId = -1;
+    i32 secondaryTouchId = -1;
+    Vec2 primaryTouchPos = {};
+    Vec2 secondaryTouchPos = {};
+    f32 prevPinchDist = 0.0f;
+    f32 pinchDelta = 0.0f;
+    bool touchDragging = false;
+    bool touchScrollLocked = false;
+    Vec2 touchStartPos = {};
+    Vec2 touchVel = {};
+    Id touchScrollId = kNoId;
+    bool touchActive = false;
     std::vector<A11yNode> a11yFrame;
     std::vector<A11yNode> a11yPrev;
     std::deque<std::string> a11yNames;
@@ -206,6 +220,9 @@ struct ContextImpl {
 
     bool redrawRequested = true;
     bool animating = false;
+    bool eventLogOn = false;
+    f64 nextWakeTime = 1e30;
+    u32 dupIdCount = 0;
     u32 blurPasses = 0;
     bool blurBuiltForLayer[kMaxLayers] = {};
     u32 rootLayerOffset = 0;
@@ -232,7 +249,7 @@ struct ContextImpl {
     void updateHitTesting();
     void updateScrollInertia();
     void updateWidgetAnims();
-    void emitTree(u32 idx, Rect clip, Vec4 clipRad, f32 opacity, Rect stickyView = {}, Rect parentFlowRect = {}, bool inScroll = false);
+    void emitTree(u32 idx, Rect clip, Vec4 clipRad, f32 opacity, Rect stickyView = {}, Rect parentFlowRect = {}, bool inScroll = false, Id scrollParentId = kNoId);
     void flushBuckets();
     void pruneStaleState();
 };

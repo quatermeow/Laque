@@ -72,8 +72,9 @@ public:
         m_st.srvStep = m_st.dev->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
 
         createTargets();
-        if (FAILED(m_st.dev->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&m_st.alloc)))) return false;
-        if (FAILED(m_st.dev->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, m_st.alloc, nullptr, IID_PPV_ARGS(&m_st.cmd)))) return false;
+        if (FAILED(m_st.dev->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&m_st.alloc[0])))) return false;
+        if (FAILED(m_st.dev->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&m_st.alloc[1])))) return false;
+        if (FAILED(m_st.dev->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, m_st.alloc[0], nullptr, IID_PPV_ARGS(&m_st.cmd)))) return false;
         m_st.cmd->Close();
         if (FAILED(m_st.dev->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&m_st.fence)))) return false;
         m_st.fenceEv = CreateEvent(nullptr, FALSE, FALSE, nullptr);
@@ -86,10 +87,10 @@ public:
         waitGpu();
         d3d12api::releaseD12Fx(m_st);
         auto rel = [](auto*& p) { if (p) { p->Release(); p = nullptr; } };
-        rel(m_st.vb); rel(m_st.atlasUp); rel(m_st.atlas);
+        rel(m_st.vb[0]); rel(m_st.vb[1]); rel(m_st.atlasUp); rel(m_st.atlas);
         rel(m_st.pso); rel(m_st.root);
         if (m_st.fenceEv) { CloseHandle(m_st.fenceEv); m_st.fenceEv = nullptr; }
-        rel(m_st.fence); rel(m_st.cmd); rel(m_st.alloc);
+        rel(m_st.fence); rel(m_st.cmd); rel(m_st.alloc[0]); rel(m_st.alloc[1]);
         rel(m_st.back[0]); rel(m_st.back[1]);
         rel(m_st.srvHeap); rel(m_st.rtvHeap); rel(m_st.swap);
         rel(m_st.queue); rel(m_st.dev);
@@ -107,9 +108,11 @@ public:
 
     void render(const DrawList& list) override {
         if (!m_st.dev || !m_st.cmd || !m_st.swap) return;
-        waitGpu();
-        m_st.alloc->Reset();
-        m_st.cmd->Reset(m_st.alloc, m_st.pso);
+        UINT bbIdx = m_st.swap->GetCurrentBackBufferIndex();
+        m_st.frameSlot = bbIdx & 1u;
+        waitFence(m_st.frameFence[m_st.frameSlot]);
+        m_st.alloc[m_st.frameSlot]->Reset();
+        m_st.cmd->Reset(m_st.alloc[m_st.frameSlot], m_st.pso);
         m_st.fxCbOffset = 0;
         m_st.blurValid = false;
 
@@ -118,7 +121,6 @@ public:
         d3d12api::buildVerts(list, m_verts);
         uploadVerts();
 
-        UINT bbIdx = m_st.swap->GetCurrentBackBufferIndex();
         m_st.lastIdx = bbIdx;
         auto bToRt = d12Barrier(m_st.back[bbIdx], D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_RENDER_TARGET);
         m_st.cmd->ResourceBarrier(1, &bToRt);
@@ -148,8 +150,9 @@ public:
         bindMain();
 
         D3D12_VERTEX_BUFFER_VIEW vbv{};
-        if (!m_verts.empty() && m_st.vb) {
-            vbv.BufferLocation = m_st.vb->GetGPUVirtualAddress();
+        ID3D12Resource* curVb = m_st.vb[m_st.frameSlot];
+        if (!m_verts.empty() && curVb) {
+            vbv.BufferLocation = curVb->GetGPUVirtualAddress();
             vbv.SizeInBytes = static_cast<UINT>(m_verts.size() * sizeof(D12Vert));
             vbv.StrideInBytes = sizeof(D12Vert);
             m_st.cmd->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
@@ -161,26 +164,26 @@ public:
             const DrawCmd& cmd = list.cmds[i];
             if (cmd.kind == CmdKind::Quads) {
                 u32 vc = cmd.count * 6u;
-                if (m_st.vb && vc > 0) m_st.cmd->DrawInstanced(vc, 1, vCursor, 0);
+                if (curVb && vc > 0) m_st.cmd->DrawInstanced(vc, 1, vCursor, 0);
                 vCursor += vc;
             } else if (cmd.kind == CmdKind::Glyphs) {
                 u32 vc = cmd.count * 6u;
-                if (m_st.vb && vc > 0) m_st.cmd->DrawInstanced(vc, 1, vCursor, 0);
+                if (curVb && vc > 0) m_st.cmd->DrawInstanced(vc, 1, vCursor, 0);
                 vCursor += vc;
             } else if (cmd.kind == CmdKind::Tris) {
-                if (m_st.vb && cmd.count > 0) m_st.cmd->DrawInstanced(cmd.count, 1, vCursor, 0);
+                if (curVb && cmd.count > 0) m_st.cmd->DrawInstanced(cmd.count, 1, vCursor, 0);
                 vCursor += cmd.count;
             } else if (cmd.kind == CmdKind::Blur) {
                 d3d12api::runD12BackdropBlur(m_st, bbIdx);
                 bindMain();
-                if (m_st.vb) {
+                if (curVb) {
                     m_st.cmd->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
                     m_st.cmd->IASetVertexBuffers(0, 1, &vbv);
                 }
             } else if (cmd.kind == CmdKind::Shader && cmd.offset < list.shaderCallCount) {
                 d3d12api::drawD12Shader(m_st, list, list.shaderCalls[cmd.offset], bbIdx);
                 bindMain();
-                if (m_st.vb) {
+                if (curVb) {
                     m_st.cmd->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
                     m_st.cmd->IASetVertexBuffers(0, 1, &vbv);
                 }
@@ -193,6 +196,7 @@ public:
         ID3D12CommandList* lists[] = { m_st.cmd };
         m_st.queue->ExecuteCommandLists(1, lists);
         signalGpu();
+        m_st.frameFence[m_st.frameSlot] = m_st.fenceVal;
     }
 
     void present(bool vsync) override {
@@ -208,8 +212,8 @@ public:
         auto hp = d12HeapProps(D3D12_HEAP_TYPE_READBACK);
         auto bd = d12BufDesc(total);
         if (FAILED(m_st.dev->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &bd, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&rb))) || !rb) return false;
-        m_st.alloc->Reset();
-        m_st.cmd->Reset(m_st.alloc, nullptr);
+        m_st.alloc[0]->Reset();
+        m_st.cmd->Reset(m_st.alloc[0], nullptr);
         auto b1 = d12Barrier(m_st.back[m_st.lastIdx], D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_COPY_SOURCE);
         m_st.cmd->ResourceBarrier(1, &b1);
         D3D12_TEXTURE_COPY_LOCATION src{ m_st.back[m_st.lastIdx], D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX };
@@ -233,6 +237,7 @@ public:
     }
 
     TextureId createTextureRgba(u32 width, u32 height, const u8* rgba) override { return d3d12api::createD12TextureRgba(m_st, width, height, rgba); }
+    bool updateTextureRgba(TextureId tex, u32 width, u32 height, const u8* rgba) override { return d3d12api::updateD12TextureRgba(m_st, tex, width, height, rgba); }
     TextureId loadTexture(Str path) override {
         u32 w = 0, h = 0; std::vector<u8> rgba;
         return loadImageRgba(path, w, h, rgba) ? createTextureRgba(w, h, rgba.data()) : kNoTexture;
@@ -345,16 +350,21 @@ private:
         }
         if ((needNew || list.atlasDirty) && m_st.atlas && m_st.atlasUp) {
             UINT pitch = (m_st.atlasW + 255u) & ~255u;
+            u32 y0 = (!needNew && list.atlasDirtyY1 > list.atlasDirtyY0 && list.atlasDirtyY1 <= m_st.atlasH) ? list.atlasDirtyY0 : 0u;
+            u32 y1 = (!needNew && list.atlasDirtyY1 > list.atlasDirtyY0 && list.atlasDirtyY1 <= m_st.atlasH) ? list.atlasDirtyY1 : m_st.atlasH;
             void* ptr = nullptr;
             if (SUCCEEDED(m_st.atlasUp->Map(0, nullptr, &ptr)) && ptr) {
-                for (u32 y = 0; y < m_st.atlasH; ++y) std::memcpy(static_cast<u8*>(ptr) + static_cast<size_t>(y) * pitch, list.atlasData + static_cast<size_t>(y) * m_st.atlasW, m_st.atlasW);
+                for (u32 y = y0; y < y1; ++y) {
+                    std::memcpy(static_cast<u8*>(ptr) + static_cast<size_t>(y) * pitch, list.atlasData + static_cast<size_t>(y) * m_st.atlasW, m_st.atlasW);
+                }
                 m_st.atlasUp->Unmap(0, nullptr);
                 auto b1 = d12Barrier(m_st.atlas, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COPY_DEST);
                 m_st.cmd->ResourceBarrier(1, &b1);
                 D3D12_TEXTURE_COPY_LOCATION src{ m_st.atlasUp, D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT };
                 src.PlacedFootprint.Footprint = { DXGI_FORMAT_R8_UNORM, m_st.atlasW, m_st.atlasH, 1, pitch };
                 D3D12_TEXTURE_COPY_LOCATION dst{ m_st.atlas, D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX };
-                m_st.cmd->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+                D3D12_BOX box{ 0, y0, 0, m_st.atlasW, y1, 1 };
+                m_st.cmd->CopyTextureRegion(&dst, 0, y0, 0, &src, needNew ? nullptr : &box);
                 auto b2 = d12Barrier(m_st.atlas, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
                 m_st.cmd->ResourceBarrier(1, &b2);
             }
@@ -364,26 +374,29 @@ private:
     void uploadVerts() {
         if (m_verts.empty()) return;
         UINT64 need = static_cast<UINT64>(m_verts.size()) * sizeof(D12Vert);
-        if (need > m_st.vbBytes || !m_st.vb) {
-            if (m_st.vb) m_st.vb->Release();
-            m_st.vbBytes = std::max(need * 2u, static_cast<UINT64>(262144u));
+        ID3D12Resource*& vb = m_st.vb[m_st.frameSlot];
+        UINT64& vbBytes = m_st.vbBytes[m_st.frameSlot];
+        if (need > vbBytes || !vb) {
+            if (vb) vb->Release();
+            vbBytes = std::max(need * 2u, static_cast<UINT64>(262144u));
             auto hp = d12HeapProps(D3D12_HEAP_TYPE_UPLOAD);
-            auto bd = d12BufDesc(m_st.vbBytes);
-            m_st.dev->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &bd, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&m_st.vb));
+            auto bd = d12BufDesc(vbBytes);
+            m_st.dev->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &bd, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&vb));
         }
-        if (m_st.vb) {
+        if (vb) {
             void* ptr = nullptr;
-            if (SUCCEEDED(m_st.vb->Map(0, nullptr, &ptr)) && ptr) { std::memcpy(ptr, m_verts.data(), static_cast<size_t>(need)); m_st.vb->Unmap(0, nullptr); }
+            if (SUCCEEDED(vb->Map(0, nullptr, &ptr)) && ptr) { std::memcpy(ptr, m_verts.data(), static_cast<size_t>(need)); vb->Unmap(0, nullptr); }
         }
     }
 
     void signalGpu() { ++m_st.fenceVal; m_st.queue->Signal(m_st.fence, m_st.fenceVal); }
-    void waitGpu() {
-        if (m_st.fence && m_st.fence->GetCompletedValue() < m_st.fenceVal) {
-            m_st.fence->SetEventOnCompletion(m_st.fenceVal, m_st.fenceEv);
+    void waitFence(UINT64 target) {
+        if (target > 0 && m_st.fence && m_st.fence->GetCompletedValue() < target) {
+            m_st.fence->SetEventOnCompletion(target, m_st.fenceEv);
             WaitForSingleObject(m_st.fenceEv, INFINITE);
         }
     }
+    void waitGpu() { waitFence(m_st.fenceVal); }
 
     D12State m_st{};
     std::vector<D12Vert> m_verts;

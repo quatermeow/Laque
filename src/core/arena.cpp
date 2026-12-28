@@ -22,6 +22,7 @@ ArenaPage* Arena::newPage(size_t minBytes) {
     page->cap = cap;
     page->used = 0;
     page->data = mem + sizeof(ArenaPage);
+    ++m_pageCount;
     return page;
 }
 
@@ -47,6 +48,8 @@ void* Arena::alloc(size_t bytes, size_t align) {
 }
 
 void Arena::reset() {
+    size_t used = bytesUsed();
+    if (used > m_peakBytes) m_peakBytes = used;
     ArenaPage* p = m_head;
     while (p) {
         p->used = 0;
@@ -64,6 +67,7 @@ void Arena::release() {
     }
     m_head = nullptr;
     m_cur = nullptr;
+    m_pageCount = 0;
 }
 
 size_t Arena::bytesUsed() const {
@@ -71,6 +75,16 @@ size_t Arena::bytesUsed() const {
     ArenaPage* p = m_head;
     while (p) {
         total += p->used;
+        p = p->next;
+    }
+    return total;
+}
+
+size_t Arena::capacityBytes() const {
+    size_t total = 0;
+    ArenaPage* p = m_head;
+    while (p) {
+        total += p->cap;
         p = p->next;
     }
     return total;

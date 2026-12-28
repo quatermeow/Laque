@@ -16,12 +16,14 @@ enum class Backend : u8 {
     OpenGL,
     Vulkan,
     Null,
+    OpenGLES,
 };
 
 enum class PlatformKind : u8 {
     Windows,
     Linux,
     MacOS,
+    Android,
     Headless,
 };
 
@@ -34,6 +36,7 @@ inline Str backendName(Backend b) {
     case Backend::OpenGL: return "OpenGL";
     case Backend::Vulkan: return "Vulkan";
     case Backend::Null: return "Null";
+    case Backend::OpenGLES: return "OpenGLES";
     }
     return "Unknown";
 }
@@ -43,6 +46,7 @@ inline Str platformName(PlatformKind p) {
     case PlatformKind::Windows: return "Windows";
     case PlatformKind::Linux: return "Linux";
     case PlatformKind::MacOS: return "macOS";
+    case PlatformKind::Android: return "Android";
     case PlatformKind::Headless: return "Headless";
     }
     return "Unknown";
@@ -51,6 +55,8 @@ inline Str platformName(PlatformKind p) {
 inline constexpr PlatformKind currentPlatform() {
 #if defined(_WIN32)
     return PlatformKind::Windows;
+#elif defined(__ANDROID__)
+    return PlatformKind::Android;
 #elif defined(__APPLE__)
     return PlatformKind::MacOS;
 #elif defined(__linux__)
@@ -65,8 +71,10 @@ inline constexpr bool isBackendSupported(Backend b) {
 #if defined(_WIN32)
     return b == Backend::D3D11 || b == Backend::D3D12 || b == Backend::D3D9 ||
            b == Backend::OpenGL || b == Backend::Vulkan;
+#elif defined(__ANDROID__)
+    return b == Backend::OpenGLES || b == Backend::Vulkan;
 #elif defined(__linux__)
-    return b == Backend::OpenGL || b == Backend::Vulkan;
+    return b == Backend::OpenGL || b == Backend::OpenGLES || b == Backend::Vulkan;
 #elif defined(__APPLE__)
     return b == Backend::OpenGL;
 #else
@@ -125,6 +133,7 @@ public:
     virtual bool isFocused() const { return true; }
     virtual bool isMinimized() const { return false; }
     virtual void setMinSize(i32 w, i32 h) { (void)w; (void)h; }
+    virtual void show() {}
     virtual bool isKeyDownGlobal(Key key) const = 0;
     virtual void* nativeHandle() const = 0;
     virtual f64 timeSeconds() const = 0;
@@ -142,6 +151,11 @@ public:
     virtual bool revealPath(Str path) { (void)path; return false; }
     virtual void updateAccessibility(Span<const A11yNode> nodes) { (void)nodes; }
     virtual bool accessibilityRequested() const { return false; }
+    virtual void showSoftKeyboard(bool show) { (void)show; }
+    virtual Pad safeAreaInsets() const { return {}; }
+    virtual bool isTouchDevice() const { return false; }
+    virtual bool surfaceLost() const { return false; }
+    virtual void clearSurfaceLost() {}
 };
 
 struct GlyphInfo {
@@ -183,6 +197,12 @@ public:
         return glyph(codepoint, family, size, weight);
     }
     virtual f32 glyphAdvance(u32 codepoint, TextFamily family, f32 size, Weight weight) = 0;
+    virtual f32 glyphAdvanceOnly(u32 codepoint, TextFamily family, f32 size, Weight weight) {
+        return glyphAdvance(codepoint, family, size, weight);
+    }
+    virtual f32 kerningPair(u32 leftCp, u32 rightCp, TextFamily family, f32 size, Weight weight) {
+        (void)leftCp; (void)rightCp; (void)family; (void)size; (void)weight; return 0.0f;
+    }
     virtual bool loadFont(Str path, TextFamily slot) { (void)path; (void)slot; return false; }
     virtual bool loadFontFromMemory(Span<const u8> data, TextFamily slot) {
         (void)data; (void)slot; return false;
@@ -191,6 +211,11 @@ public:
     virtual u32 atlasWidth() const = 0;
     virtual u32 atlasHeight() const = 0;
     virtual bool atlasDirty() const = 0;
+    virtual bool atlasDirtyRect(u32& x0, u32& y0, u32& x1, u32& y1) const {
+        if (!atlasDirty()) return false;
+        x0 = 0; y0 = 0; x1 = atlasWidth(); y1 = atlasHeight();
+        return x1 > 0 && y1 > 0;
+    }
     virtual void clearAtlasDirty() = 0;
     virtual bool atlasWasReset() const = 0;
     virtual void clearAtlasReset() = 0;
@@ -200,6 +225,9 @@ class Renderer {
 public:
     virtual ~Renderer() = default;
     virtual bool init(void* nativeWindow, u32 width, u32 height, bool transparent = false) = 0;
+    virtual Renderer* createChild(void* nativeWindow, u32 width, u32 height, bool transparent = false) {
+        (void)nativeWindow; (void)width; (void)height; (void)transparent; return nullptr;
+    }
     virtual void shutdown() = 0;
     virtual void resize(u32 width, u32 height) = 0;
     virtual void render(const DrawList& list) = 0;
@@ -207,6 +235,15 @@ public:
     virtual bool saveSnapshot(Str path) = 0;
     virtual TextureId createTextureRgba(u32 width, u32 height, const u8* rgba) {
         (void)width; (void)height; (void)rgba; return kNoTexture;
+    }
+    virtual bool updateTextureRgba(TextureId tex, u32 width, u32 height, const u8* rgba) {
+        (void)tex; (void)width; (void)height; (void)rgba; return false;
+    }
+    virtual TextureId createTextureFloat(u32 width, u32 height, const f32* rgba) {
+        (void)width; (void)height; (void)rgba; return kNoTexture;
+    }
+    virtual bool updateTextureFloat(TextureId tex, u32 width, u32 height, const f32* rgba) {
+        (void)tex; (void)width; (void)height; (void)rgba; return false;
     }
     virtual TextureId loadTexture(Str path) { (void)path; return kNoTexture; }
     virtual TextureId loadTextureFromMemory(Span<const u8> data) { (void)data; return kNoTexture; }
@@ -226,6 +263,11 @@ public:
     }
     virtual void destroyShader(ShaderId shader) { (void)shader; }
     virtual Str lastShaderError() const { return {}; }
+    virtual bool recreateSurface(void* nativeWindow, u32 width, u32 height) {
+        return init(nativeWindow, width, height, false);
+    }
+    virtual void suspendSurface() {}
+    virtual bool isSoftwareFallback() const { return false; }
 };
 
 }

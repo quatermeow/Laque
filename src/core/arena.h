@@ -26,6 +26,9 @@ public:
     void reset();
     void release();
     size_t bytesUsed() const;
+    size_t capacityBytes() const;
+    size_t peakBytes() const { return m_peakBytes; }
+    u32 pageCount() const { return m_pageCount; }
 
     template <typename T, typename... Args>
     T* make(Args&&... args) {
@@ -52,6 +55,8 @@ private:
     ArenaPage* m_head = nullptr;
     ArenaPage* m_cur = nullptr;
     size_t m_pageSize = 262144;
+    size_t m_peakBytes = 0;
+    u32 m_pageCount = 0;
 };
 
 }

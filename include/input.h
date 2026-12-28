@@ -83,6 +83,14 @@ enum class EventKind : u8 {
     FocusGained,
     ImeComposition,
     FileDrop,
+    TouchDown,
+    TouchMove,
+    TouchUp,
+    TouchCancel,
+    SurfaceLost,
+    SurfaceCreated,
+    AppPaused,
+    AppResumed,
 };
 
 struct Event {
@@ -96,6 +104,8 @@ struct Event {
     u8 mods = 0;
     u32 codepoint = 0;
     bool repeat = false;
+    i32 pointerId = 0;
+    f32 pressure = 1.0f;
 };
 
 }

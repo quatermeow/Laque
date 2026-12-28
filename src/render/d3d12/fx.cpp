@@ -399,6 +399,21 @@ TextureId createD12TextureRgba(D12State& st, u32 width, u32 height, const u8* rg
     return static_cast<TextureId>(st.textures.size());
 }
 
+bool updateD12TextureRgba(D12State& st, TextureId tex, u32 width, u32 height, const u8* rgba) {
+    if (!st.dev || tex == kNoTexture || tex > st.textures.size() || !rgba || width == 0 || height == 0) return false;
+    D12TexSlot& ts = st.textures[tex - 1];
+    if (!ts.res || !ts.up || ts.w != width || ts.h != height) return false;
+    UINT pitch = (width * 4u + 255u) & ~255u;
+    void* ptr = nullptr;
+    if (FAILED(ts.up->Map(0, nullptr, &ptr)) || !ptr) return false;
+    for (u32 y = 0; y < height; ++y) {
+        std::memcpy(static_cast<u8*>(ptr) + static_cast<size_t>(y) * pitch, rgba + static_cast<size_t>(y) * width * 4u, width * 4u);
+    }
+    ts.up->Unmap(0, nullptr);
+    ts.uploaded = false;
+    return true;
+}
+
 void destroyD12Texture(D12State& st, TextureId tex) {
     if (tex == kNoTexture || tex > st.textures.size()) return;
     auto& ts = st.textures[tex - 1];

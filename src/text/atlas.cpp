@@ -1,10 +1,15 @@
 #include "text/atlas.h"
+#include <algorithm>
 #include <cstring>
 
 namespace laque {
 
 GlyphAtlas::GlyphAtlas(u32 width, u32 height)
     : m_width(width), m_height(height), m_pixels(static_cast<size_t>(width) * height, 0) {
+    m_dirtyX0 = 0;
+    m_dirtyY0 = 0;
+    m_dirtyX1 = width;
+    m_dirtyY1 = height;
     m_dirty = true;
 }
 
@@ -13,8 +18,20 @@ void GlyphAtlas::reset() {
     m_penX = 1;
     m_penY = 1;
     m_rowH = 0;
+    m_dirtyX0 = 0;
+    m_dirtyY0 = 0;
+    m_dirtyX1 = m_width;
+    m_dirtyY1 = m_height;
     m_dirty = true;
     m_wasReset = true;
+}
+
+void GlyphAtlas::clearDirty() {
+    m_dirty = false;
+    m_dirtyX0 = m_width;
+    m_dirtyY0 = m_height;
+    m_dirtyX1 = 0;
+    m_dirtyY1 = 0;
 }
 
 AtlasRect GlyphAtlas::alloc(u32 w, u32 h) {
@@ -40,7 +57,18 @@ void GlyphAtlas::write(u32 x, u32 y, u32 w, u32 h, const u8* src, u32 srcStride)
         u8* dst = m_pixels.data() + static_cast<size_t>(y + row) * m_width + x;
         std::memcpy(dst, src + static_cast<size_t>(row) * srcStride, w);
     }
-    m_dirty = true;
+    if (!m_dirty) {
+        m_dirtyX0 = x;
+        m_dirtyY0 = y;
+        m_dirtyX1 = x + w;
+        m_dirtyY1 = y + h;
+        m_dirty = true;
+    } else {
+        m_dirtyX0 = std::min(m_dirtyX0, x);
+        m_dirtyY0 = std::min(m_dirtyY0, y);
+        m_dirtyX1 = std::max(m_dirtyX1, x + w);
+        m_dirtyY1 = std::max(m_dirtyY1, y + h);
+    }
 }
 
 }

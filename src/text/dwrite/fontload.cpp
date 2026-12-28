@@ -1,4 +1,5 @@
 #include "text/dwrite/internal.h"
+#include <dwrite_1.h>
 #include <dwrite_3.h>
 #include <string>
 
@@ -29,11 +30,16 @@ void fillSlotMetrics(IDWriteFontFace* face, FaceSlot& out) {
     DWRITE_FONT_METRICS fm{};
     face->GetMetrics(&fm);
     out.face = face;
+    out.face1 = nullptr;
+    face->QueryInterface(__uuidof(IDWriteFontFace1), reinterpret_cast<void**>(&out.face1));
+    out.hasKerning = out.face1 && (out.face1->HasKerningPairs() != FALSE);
     out.unitsPerEm = fm.designUnitsPerEm > 0 ? static_cast<f32>(fm.designUnitsPerEm) : 2048.0f;
     out.ascentRatio = static_cast<f32>(fm.ascent) / out.unitsPerEm;
     out.descentRatio = static_cast<f32>(fm.descent) / out.unitsPerEm;
     out.capHeightRatio = fm.capHeight > 0 ? static_cast<f32>(fm.capHeight) / out.unitsPerEm : out.ascentRatio * 0.76f;
     out.lineGapRatio = static_cast<f32>(fm.lineGap) / out.unitsPerEm;
+    out.attempted = true;
+    out.custom = true;
 }
 
 }
@@ -100,11 +106,14 @@ bool loadDWriteFontFile(DWriteState& st, Str path, TextFamily slot) {
                 if (SUCCEEDED(fam->GetFirstMatchingFont(toWeight(static_cast<Weight>(w)), DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, &font)) && font) {
                     IDWriteFontFace* face = nullptr;
                     if (SUCCEEDED(font->CreateFontFace(&face)) && face) {
+                        if (st.faces[famIdx][w].face1) st.faces[famIdx][w].face1->Release();
                         if (st.faces[famIdx][w].face) st.faces[famIdx][w].face->Release();
                         fillSlotMetrics(face, st.faces[famIdx][w]);
+                        if (st.italicFaces[famIdx][w].face1) st.italicFaces[famIdx][w].face1->Release();
                         if (st.italicFaces[famIdx][w].face) st.italicFaces[famIdx][w].face->Release();
                         st.italicFaces[famIdx][w] = st.faces[famIdx][w];
                         st.italicFaces[famIdx][w].face->AddRef();
+                        if (st.italicFaces[famIdx][w].face1) st.italicFaces[famIdx][w].face1->AddRef();
                         ok = true;
                     }
                     font->Release();
@@ -171,11 +180,14 @@ bool loadDWriteFontMemory(DWriteState& st, Span<const u8> data, TextFamily slot)
                 if (SUCCEEDED(fam->GetFirstMatchingFont(toWeight(static_cast<Weight>(w)), DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, &font)) && font) {
                     IDWriteFontFace* face = nullptr;
                     if (SUCCEEDED(font->CreateFontFace(&face)) && face) {
+                        if (st.faces[famIdx][w].face1) st.faces[famIdx][w].face1->Release();
                         if (st.faces[famIdx][w].face) st.faces[famIdx][w].face->Release();
                         fillSlotMetrics(face, st.faces[famIdx][w]);
+                        if (st.italicFaces[famIdx][w].face1) st.italicFaces[famIdx][w].face1->Release();
                         if (st.italicFaces[famIdx][w].face) st.italicFaces[famIdx][w].face->Release();
                         st.italicFaces[famIdx][w] = st.faces[famIdx][w];
                         st.italicFaces[famIdx][w].face->AddRef();
+                        if (st.italicFaces[famIdx][w].face1) st.italicFaces[famIdx][w].face1->AddRef();
                         ok = true;
                     }
                     font->Release();

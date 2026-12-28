@@ -4,8 +4,9 @@
 
 namespace laque {
 
-#if defined(__linux__)
+#if defined(__linux__) && !defined(__ANDROID__)
 Platform* createLinuxPlatform();
+void* linuxCurrentDisplay();
 #endif
 
 }

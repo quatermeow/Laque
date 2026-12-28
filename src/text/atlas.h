@@ -25,7 +25,15 @@ public:
     u32 width() const { return m_width; }
     u32 height() const { return m_height; }
     bool dirty() const { return m_dirty; }
-    void clearDirty() { m_dirty = false; }
+    bool dirtyRect(u32& x0, u32& y0, u32& x1, u32& y1) const {
+        if (!m_dirty || m_dirtyX1 <= m_dirtyX0 || m_dirtyY1 <= m_dirtyY0) return false;
+        x0 = m_dirtyX0;
+        y0 = m_dirtyY0;
+        x1 = m_dirtyX1;
+        y1 = m_dirtyY1;
+        return true;
+    }
+    void clearDirty();
     bool wasReset() const { return m_wasReset; }
     void clearReset() { m_wasReset = false; }
 
@@ -35,6 +43,10 @@ private:
     u32 m_penX = 1;
     u32 m_penY = 1;
     u32 m_rowH = 0;
+    u32 m_dirtyX0 = 0;
+    u32 m_dirtyY0 = 0;
+    u32 m_dirtyX1 = 0;
+    u32 m_dirtyY1 = 0;
     bool m_dirty = false;
     bool m_wasReset = false;
     std::vector<u8> m_pixels;

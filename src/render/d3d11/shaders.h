@@ -178,19 +178,109 @@ VSOut vsMain(uint vid : SV_VertexID, uint rawIid : SV_InstanceID) {
     return o;
 }
 
-PSOut psMain(VSOut inp) {
-    QuadInst q = gQuads[inp.idx];
-    float aa = 1.0 / max(dpi, 1.0);
-    float scaleAvg = max((abs(q.scaleX) + abs(q.scaleY)) * 0.5, 0.001);
-    float localAa = aa / scaleAvg;
+float4 computeSolidColor(QuadInst q, float2 boxPos, float2 halfSize, float4 rad, float localAa, float outerMask, float dither, float clipMask) {
+    float4 fill = unpackColor(q.bg0);
+    if (q.gradMode > 0.5) {
+        float4 c1 = unpackColor(q.bg1);
+        float2 norm = (boxPos / max(float2(q.w, q.h), 1.0)) - 0.5;
+        float t = (q.gradMode < 1.5) ? clamp(dot(norm, float2(q.gradX, q.gradY)) + 0.5, 0.0, 1.0) : clamp(length(norm) * 2.0, 0.0, 1.0);
+        fill = lerp(fill, c1, t);
+        fill.rgb = max(fill.rgb + dither, 0.0);
+    }
+    float4 result = float4(0.0, 0.0, 0.0, 0.0);
+    float hasBdr = q.bdrT + q.bdrR + q.bdrB + q.bdrL;
+    if (hasBdr > 0.001) {
+        float2 innerMin = float2(q.bdrL, q.bdrT);
+        float2 innerMax = float2(q.w - q.bdrR, q.h - q.bdrB);
+        float2 innerHalf = max((innerMax - innerMin) * 0.5, 0.0);
+        float2 innerP = boxPos - (innerMin + innerHalf);
+        float4 innerRad = max(float4(
+            q.radTL - max(q.bdrT, q.bdrL),
+            q.radTR - max(q.bdrT, q.bdrR),
+            q.radBR - max(q.bdrB, q.bdrR),
+            q.radBL - max(q.bdrB, q.bdrL)), 0.0);
+        innerRad = min(innerRad, min(innerHalf.x, innerHalf.y));
+        float dInner = sdRoundBoxS(innerP, innerHalf, innerRad, q.cornerSmooth);
+        float innerMask = clamp(0.5 - dInner / max(localAa, 0.001), 0.0, 1.0);
+        float bdrMask = clamp(outerMask - innerMask, 0.0, 1.0);
+        float4 bc = unpackColor(q.borderColor);
+        float fillA = fill.a * innerMask * q.opacity * clipMask;
+        float bdrA = bc.a * bdrMask * q.opacity * clipMask;
+        result = float4(fill.rgb * fillA + bc.rgb * bdrA, clamp(fillA + bdrA, 0.0, 1.0));
+    } else {
+        float fa = fill.a * outerMask * q.opacity * clipMask;
+        result = float4(fill.rgb * fa, fa);
+    }
+    return result;
+}
 
+float evalClipMask(QuadInst q, float2 localPos, float aa) {
     float2 clipHalf = float2(q.clipW, q.clipH) * 0.5;
-    float2 clipP = inp.localPos - (float2(q.clipX, q.clipY) + clipHalf);
+    float2 clipP = localPos - (float2(q.clipX, q.clipY) + clipHalf);
     float4 clipR = min(float4(q.clipRadTL, q.clipRadTR, q.clipRadBR, q.clipRadBL), min(clipHalf.x, clipHalf.y));
     float dClip = sdRoundBox(clipP, clipHalf, clipR);
-    float clipMask = clamp(0.5 - dClip / max(aa, 0.001), 0.0, 1.0);
-    if (clipMask <= 0.001) discard;
+    return clamp(0.5 - dClip / max(aa, 0.001), 0.0, 1.0);
+}
 
+PSOut psSolid(VSOut inp) {
+    QuadInst q = gQuads[inp.idx];
+    float aa = 1.0 / max(dpi, 1.0);
+    float clipMask = evalClipMask(q, inp.localPos, aa);
+    if (clipMask <= 0.001) discard;
+    float scaleAvg = max((abs(q.scaleX) + abs(q.scaleY)) * 0.5, 0.001);
+    float localAa = aa / scaleAvg;
+    float2 halfSize = float2(q.w, q.h) * 0.5;
+    float2 p = inp.boxPos - halfSize;
+    float4 rad = min(float4(q.radTL, q.radTR, q.radBR, q.radBL), min(halfSize.x, halfSize.y));
+    float dOuter = sdRoundBoxS(p, halfSize, rad, q.cornerSmooth);
+    float outerMask = clamp(0.5 - dOuter / max(localAa, 0.001), 0.0, 1.0);
+    if (outerMask <= 0.001) discard;
+    float dither = (ignNoise(inp.pos.xy) - 0.5) * 0.0028;
+    return makeOut(computeSolidColor(q, inp.boxPos, halfSize, rad, localAa, outerMask, dither, clipMask), q.emissive);
+}
+
+float4 psSolidNoBloom(VSOut inp) : SV_Target0 {
+    QuadInst q = gQuads[inp.idx];
+    float aa = 1.0 / max(dpi, 1.0);
+    float clipMask = evalClipMask(q, inp.localPos, aa);
+    if (clipMask <= 0.001) discard;
+    float scaleAvg = max((abs(q.scaleX) + abs(q.scaleY)) * 0.5, 0.001);
+    float localAa = aa / scaleAvg;
+    float2 halfSize = float2(q.w, q.h) * 0.5;
+    float2 p = inp.boxPos - halfSize;
+    float4 rad = min(float4(q.radTL, q.radTR, q.radBR, q.radBL), min(halfSize.x, halfSize.y));
+    float dOuter = sdRoundBoxS(p, halfSize, rad, q.cornerSmooth);
+    float outerMask = clamp(0.5 - dOuter / max(localAa, 0.001), 0.0, 1.0);
+    if (outerMask <= 0.001) discard;
+    float dither = (ignNoise(inp.pos.xy) - 0.5) * 0.0028;
+    return computeSolidColor(q, inp.boxPos, halfSize, rad, localAa, outerMask, dither, clipMask);
+}
+
+PSOut psShadow(VSOut inp) {
+    QuadInst q = gQuads[inp.idx];
+    float aa = 1.0 / max(dpi, 1.0);
+    float clipMask = evalClipMask(q, inp.localPos, aa);
+    if (clipMask <= 0.001) discard;
+    float2 halfSize = float2(q.w, q.h) * 0.5;
+    float maxR = min(halfSize.x, halfSize.y);
+    float4 rad = min(float4(q.radTL, q.radTR, q.radBR, q.radBL), maxR);
+    float avgR = (rad.x + rad.y + rad.z + rad.w) * 0.25;
+    float sigma = max(q.shdBlur * 0.42, 0.75);
+    float2 lower = float2(q.shdOx - q.shdSpread, q.shdOy - q.shdSpread);
+    float2 upper = float2(q.w + q.shdOx + q.shdSpread, q.h + q.shdOy + q.shdSpread);
+    float a = roundedBoxShadow(lower, upper, inp.boxPos, sigma, min(avgR + q.shdSpread, maxR + q.shdSpread));
+    float4 sc = unpackColor(q.shadowColor);
+    float fa = clamp(a * sc.a * q.opacity * clipMask, 0.0, 1.0);
+    return makeOut(float4(sc.rgb * fa, fa), q.emissive);
+}
+
+PSOut psInset(VSOut inp) {
+    QuadInst q = gQuads[inp.idx];
+    float aa = 1.0 / max(dpi, 1.0);
+    float clipMask = evalClipMask(q, inp.localPos, aa);
+    if (clipMask <= 0.001) discard;
+    float scaleAvg = max((abs(q.scaleX) + abs(q.scaleY)) * 0.5, 0.001);
+    float localAa = aa / scaleAvg;
     float2 halfSize = float2(q.w, q.h) * 0.5;
     float2 p = inp.boxPos - halfSize;
     float maxR = min(halfSize.x, halfSize.y);
@@ -198,109 +288,79 @@ PSOut psMain(VSOut inp) {
     float avgR = (rad.x + rad.y + rad.z + rad.w) * 0.25;
     float dOuter = sdRoundBoxS(p, halfSize, rad, q.cornerSmooth);
     float outerMask = clamp(0.5 - dOuter / max(localAa, 0.001), 0.0, 1.0);
-
-    float dither = (ignNoise(inp.pos.xy) - 0.5) * 0.0028;
-
-    if (q.kind == 1u) {
-        float sigma = max(q.shdBlur * 0.42, 0.75);
-        float2 lower = float2(q.shdOx - q.shdSpread, q.shdOy - q.shdSpread);
-        float2 upper = float2(q.w + q.shdOx + q.shdSpread, q.h + q.shdOy + q.shdSpread);
-        float a = roundedBoxShadow(lower, upper, inp.boxPos, sigma, min(avgR + q.shdSpread, maxR + q.shdSpread));
-        float4 sc = unpackColor(q.shadowColor);
-        float fa = clamp(a * sc.a * q.opacity * clipMask, 0.0, 1.0);
-        return makeOut(float4(sc.rgb * fa, fa), q.emissive);
-    }
-
-    if (q.kind == 2u) {
-        if (outerMask <= 0.001) discard;
-        float4 sc = unpackColor(q.shadowColor);
-        float a = 0.0;
-        if (q.shdBlur < 0.5) {
-            float2 innerMin = float2(q.shdOx, q.shdOy);
-            float2 innerMax = float2(q.w + q.shdOx, q.h + q.shdOy);
-            float2 ih = (innerMax - innerMin) * 0.5;
-            float2 ip = inp.boxPos - (innerMin + ih);
-            float dIn = sdRoundBoxS(ip, ih, rad, q.cornerSmooth);
-            float inMask = clamp(0.5 - dIn / max(localAa, 0.001), 0.0, 1.0);
-            a = clamp(outerMask - inMask, 0.0, 1.0);
-        } else {
-            float sigma = max(q.shdBlur * 0.45, 0.5);
-            float2 lower = float2(q.shdOx + q.shdSpread, q.shdOy + q.shdSpread);
-            float2 upper = float2(q.w + q.shdOx - q.shdSpread, q.h + q.shdOy - q.shdSpread);
-            float inside = roundedBoxShadow(lower, upper, inp.boxPos, sigma, avgR);
-            a = outerMask * (1.0 - clamp(inside, 0.0, 1.0));
-        }
-        float fa = clamp(a * sc.a * q.opacity * clipMask, 0.0, 1.0);
-        return makeOut(float4(sc.rgb * fa, fa), q.emissive);
-    }
-
     if (outerMask <= 0.001) discard;
-
-    if (q.kind == 4u) {
-        float2 uv = float2(inp.localPos.x / viewW, inp.localPos.y / viewH);
-        float3 lo = gBackdropLo.Sample(gLinear, uv).rgb;
-        float3 hi = gBackdropHi.Sample(gLinear, uv).rgb;
-        float3 blurred = lerp(lo, hi, clamp(q.shdSpread, 0.0, 1.0));
-        blurred = max((blurred - 0.5) * q.blurContrast + 0.5, 0.0) * q.blurBright;
-        float luma = dot(blurred, float3(0.2126, 0.7152, 0.0722));
-        float cmax = max(blurred.r, max(blurred.g, blurred.b));
-        float cmin = min(blurred.r, min(blurred.g, blurred.b));
-        float sb = q.blurSat + q.blurVibrancy * (1.0 - (cmax - cmin));
-        blurred = max(lerp(float3(luma, luma, luma), blurred, sb), 0.0);
-        float4 tint = unpackColor(q.bg0);
-        float grainAmt = q.blurGrain * 0.22 * sqrt(clamp(luma, 0.02, 1.0));
-        float grain = (ignNoise(inp.pos.xy) - 0.5) * grainAmt;
-        float3 col = lerp(blurred, tint.rgb, clamp(tint.a * q.blurTintMix, 0.0, 1.0)) + grain + dither * 0.35;
-        float fa = outerMask * q.opacity * clipMask;
-        return makeOut(float4(max(col, 0.0) * fa, fa), 0.0);
+    float4 sc = unpackColor(q.shadowColor);
+    float a = 0.0;
+    if (q.shdBlur < 0.5) {
+        float2 innerMin = float2(q.shdOx, q.shdOy);
+        float2 innerMax = float2(q.w + q.shdOx, q.h + q.shdOy);
+        float2 ih = (innerMax - innerMin) * 0.5;
+        float2 ip = inp.boxPos - (innerMin + ih);
+        float dIn = sdRoundBoxS(ip, ih, rad, q.cornerSmooth);
+        float inMask = clamp(0.5 - dIn / max(localAa, 0.001), 0.0, 1.0);
+        a = clamp(outerMask - inMask, 0.0, 1.0);
+    } else {
+        float sigma = max(q.shdBlur * 0.45, 0.5);
+        float2 lower = float2(q.shdOx + q.shdSpread, q.shdOy + q.shdSpread);
+        float2 upper = float2(q.w + q.shdOx - q.shdSpread, q.h + q.shdOy - q.shdSpread);
+        float inside = roundedBoxShadow(lower, upper, inp.boxPos, sigma, avgR);
+        a = outerMask * (1.0 - clamp(inside, 0.0, 1.0));
     }
+    float fa = clamp(a * sc.a * q.opacity * clipMask, 0.0, 1.0);
+    return makeOut(float4(sc.rgb * fa, fa), q.emissive);
+}
 
-    if (q.kind == 3u) {
-        float2 boxUv = clamp(inp.boxPos / max(float2(q.w, q.h), 1.0), 0.0, 1.0);
-        float2 imgUv = lerp(float2(q.u0, q.v0), float2(q.u1, q.v1), boxUv);
-        float4 texCol = gImage.Sample(gLinear, imgUv);
-        float4 tint = unpackColor(q.bg0);
-        float4 fill = float4(texCol.rgb * tint.rgb, texCol.a * tint.a);
-        float hasBdr = (q.bdrT + q.bdrR + q.bdrB + q.bdrL);
-        if (hasBdr > 0.001) {
-            float2 innerMin = float2(q.bdrL, q.bdrT);
-            float2 innerMax = float2(q.w - q.bdrR, q.h - q.bdrB);
-            float2 innerHalf = max((innerMax - innerMin) * 0.5, 0.0);
-            float2 innerP = inp.boxPos - (innerMin + innerHalf);
-            float4 innerRad = max(float4(
-                q.radTL - max(q.bdrT, q.bdrL),
-                q.radTR - max(q.bdrT, q.bdrR),
-                q.radBR - max(q.bdrB, q.bdrR),
-                q.radBL - max(q.bdrB, q.bdrL)), 0.0);
-            innerRad = min(innerRad, min(innerHalf.x, innerHalf.y));
-            float dInner = sdRoundBoxS(innerP, innerHalf, innerRad, q.cornerSmooth);
-            float innerMask = clamp(0.5 - dInner / max(localAa, 0.001), 0.0, 1.0);
-            float bdrMask = clamp(outerMask - innerMask, 0.0, 1.0);
-            float4 bc = unpackColor(q.borderColor);
-            float fillA = fill.a * innerMask * q.opacity * clipMask;
-            float bdrA = bc.a * bdrMask * q.opacity * clipMask;
-            return makeOut(float4(fill.rgb * fillA + bc.rgb * bdrA, clamp(fillA + bdrA, 0.0, 1.0)), q.emissive);
-        }
-        float fa = fill.a * outerMask * q.opacity * clipMask;
-        return makeOut(float4(fill.rgb * fa, fa), q.emissive);
-    }
+PSOut psBackdrop(VSOut inp) {
+    QuadInst q = gQuads[inp.idx];
+    float aa = 1.0 / max(dpi, 1.0);
+    float clipMask = evalClipMask(q, inp.localPos, aa);
+    if (clipMask <= 0.001) discard;
+    float scaleAvg = max((abs(q.scaleX) + abs(q.scaleY)) * 0.5, 0.001);
+    float localAa = aa / scaleAvg;
+    float2 halfSize = float2(q.w, q.h) * 0.5;
+    float2 p = inp.boxPos - halfSize;
+    float4 rad = min(float4(q.radTL, q.radTR, q.radBR, q.radBL), min(halfSize.x, halfSize.y));
+    float dOuter = sdRoundBoxS(p, halfSize, rad, q.cornerSmooth);
+    float outerMask = clamp(0.5 - dOuter / max(localAa, 0.001), 0.0, 1.0);
+    if (outerMask <= 0.001) discard;
+    float2 uv = float2(inp.localPos.x / viewW, inp.localPos.y / viewH);
+    float3 lo = gBackdropLo.Sample(gLinear, uv).rgb;
+    float3 hi = gBackdropHi.Sample(gLinear, uv).rgb;
+    float3 blurred = lerp(lo, hi, clamp(q.shdSpread, 0.0, 1.0));
+    blurred = max((blurred - 0.5) * q.blurContrast + 0.5, 0.0) * q.blurBright;
+    float luma = dot(blurred, float3(0.2126, 0.7152, 0.0722));
+    float cmax = max(blurred.r, max(blurred.g, blurred.b));
+    float cmin = min(blurred.r, min(blurred.g, blurred.b));
+    float sb = q.blurSat + q.blurVibrancy * (1.0 - (cmax - cmin));
+    blurred = max(lerp(float3(luma, luma, luma), blurred, sb), 0.0);
+    float4 tint = unpackColor(q.bg0);
+    float grainAmt = q.blurGrain * 0.22 * sqrt(clamp(luma, 0.02, 1.0));
+    float grain = (ignNoise(inp.pos.xy) - 0.5) * grainAmt;
+    float dither = (ignNoise(inp.pos.xy) - 0.5) * 0.0028;
+    float3 col = lerp(blurred, tint.rgb, clamp(tint.a * q.blurTintMix, 0.0, 1.0)) + grain + dither * 0.35;
+    float fa = outerMask * q.opacity * clipMask;
+    return makeOut(float4(max(col, 0.0) * fa, fa), 0.0);
+}
 
-    float4 fill = unpackColor(q.bg0);
-    if (q.gradMode > 0.5) {
-        float4 c1 = unpackColor(q.bg1);
-        float t = 0.0;
-        if (q.gradMode < 1.5) {
-            float2 norm = (inp.boxPos / max(float2(q.w, q.h), 1.0)) - 0.5;
-            t = clamp(dot(norm, float2(q.gradX, q.gradY)) + 0.5, 0.0, 1.0);
-        } else {
-            float2 norm = (inp.boxPos / max(float2(q.w, q.h), 1.0)) - 0.5;
-            t = clamp(length(norm) * 2.0, 0.0, 1.0);
-        }
-        fill = lerp(fill, c1, t);
-        fill.rgb = max(fill.rgb + dither, 0.0);
-    }
-
-    float hasBdr = (q.bdrT + q.bdrR + q.bdrB + q.bdrL);
+PSOut psImage(VSOut inp) {
+    QuadInst q = gQuads[inp.idx];
+    float aa = 1.0 / max(dpi, 1.0);
+    float clipMask = evalClipMask(q, inp.localPos, aa);
+    if (clipMask <= 0.001) discard;
+    float scaleAvg = max((abs(q.scaleX) + abs(q.scaleY)) * 0.5, 0.001);
+    float localAa = aa / scaleAvg;
+    float2 halfSize = float2(q.w, q.h) * 0.5;
+    float2 p = inp.boxPos - halfSize;
+    float4 rad = min(float4(q.radTL, q.radTR, q.radBR, q.radBL), min(halfSize.x, halfSize.y));
+    float dOuter = sdRoundBoxS(p, halfSize, rad, q.cornerSmooth);
+    float outerMask = clamp(0.5 - dOuter / max(localAa, 0.001), 0.0, 1.0);
+    if (outerMask <= 0.001) discard;
+    float2 boxUv = clamp(inp.boxPos / max(float2(q.w, q.h), 1.0), 0.0, 1.0);
+    float2 imgUv = lerp(float2(q.u0, q.v0), float2(q.u1, q.v1), boxUv);
+    float4 texCol = gImage.Sample(gLinear, imgUv);
+    float4 tint = unpackColor(q.bg0);
+    float4 fill = float4(texCol.rgb * tint.rgb, texCol.a * tint.a);
+    float hasBdr = q.bdrT + q.bdrR + q.bdrB + q.bdrL;
     if (hasBdr > 0.001) {
         float2 innerMin = float2(q.bdrL, q.bdrT);
         float2 innerMax = float2(q.w - q.bdrR, q.h - q.bdrB);
@@ -315,15 +375,11 @@ PSOut psMain(VSOut inp) {
         float dInner = sdRoundBoxS(innerP, innerHalf, innerRad, q.cornerSmooth);
         float innerMask = clamp(0.5 - dInner / max(localAa, 0.001), 0.0, 1.0);
         float bdrMask = clamp(outerMask - innerMask, 0.0, 1.0);
-
         float4 bc = unpackColor(q.borderColor);
         float fillA = fill.a * innerMask * q.opacity * clipMask;
         float bdrA = bc.a * bdrMask * q.opacity * clipMask;
-        float3 outRgb = fill.rgb * fillA + bc.rgb * bdrA;
-        float outA = fillA + bdrA;
-        return makeOut(float4(outRgb, clamp(outA, 0.0, 1.0)), q.emissive);
+        return makeOut(float4(fill.rgb * fillA + bc.rgb * bdrA, clamp(fillA + bdrA, 0.0, 1.0)), q.emissive);
     }
-
     float fa = fill.a * outerMask * q.opacity * clipMask;
     return makeOut(float4(fill.rgb * fa, fa), q.emissive);
 }

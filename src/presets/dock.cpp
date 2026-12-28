@@ -317,7 +317,7 @@ u32 DockSpace::detachTab(App& app, u32 leafId, u32 tabIdx, const std::function<v
     std::string titleCopy = dt.title;
     WindowId wid = app.createWindow(wd);
     if (wid == kNoWindow) return kNoWindow;
-    app.setWindowBuild(wid, [this, wid, tabIdCopy, titleCopy, drawTab](Context& cui) {
+    app.setWindowBuild(wid, [tabIdCopy, titleCopy, drawTab](Context& cui) {
         const Theme& th = cui.theme();
         cui.col(Style{}.grow().fill(th.bg), [&] {
             cui.row(Style{}.growW().height(32.0f).padXY(10.0f, 0.0f).between().alignMid()

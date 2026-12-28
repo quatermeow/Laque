@@ -93,6 +93,7 @@ struct LinuxGLApi {
     void (*texImage2D)(GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum, const void*) = nullptr;
     void (*texSubImage2D)(GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, const void*) = nullptr;
     void (*pixelStorei)(GLenum, GLint) = nullptr;
+    void (*readPixels)(GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, void*) = nullptr;
 
     GLuint (*createShader)(GLenum) = nullptr;
     void (*shaderSource)(GLuint, GLsizei, const GLchar* const*, const GLint*) = nullptr;
@@ -162,6 +163,7 @@ struct LinuxGLApi {
         loadSym(libGL, texImage2D, "glTexImage2D");
         loadSym(libGL, texSubImage2D, "glTexSubImage2D");
         loadSym(libGL, pixelStorei, "glPixelStorei");
+        loadSym(libGL, readPixels, "glReadPixels");
         loadSym(libGL, createShader, "glCreateShader");
         loadSym(libGL, shaderSource, "glShaderSource");
         loadSym(libGL, compileShader, "glCompileShader");

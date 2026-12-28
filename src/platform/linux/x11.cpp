@@ -1,15 +1,19 @@
-#if defined(__linux__)
+#if defined(__linux__) && !defined(__ANDROID__)
 
 #include "platform/linux/platform.h"
 #include "platform/linux/x11abi.h"
 #include <poll.h>
+#include <sys/types.h>
 #include <time.h>
+#include <unistd.h>
 #include <string>
 #include <vector>
 
 namespace laque {
 
 namespace {
+
+void* gCurrentLinuxDpy = nullptr;
 
 f64 monotonicSeconds() {
     struct timespec ts{};
@@ -23,6 +27,7 @@ public:
         if (!m_x.init()) return false;
         m_dpy = m_x.openDisplay(nullptr);
         if (!m_dpy) return false;
+        gCurrentLinuxDpy = m_dpy;
         m_screen = m_x.defaultScreen(m_dpy);
         XID root = m_x.rootWindow(m_dpy, m_screen);
         m_w = static_cast<u32>(desc.width > 0 ? desc.width : 1280);
@@ -67,6 +72,7 @@ public:
         if (m_dpy) {
             if (m_win && m_x.destroyWindow) m_x.destroyWindow(m_dpy, m_win);
             if (m_x.closeDisplay) m_x.closeDisplay(m_dpy);
+            if (gCurrentLinuxDpy == m_dpy) gCurrentLinuxDpy = nullptr;
         }
         m_win = 0;
         m_dpy = nullptr;
@@ -195,6 +201,17 @@ public:
     Vec2 screenSize() const override { return { m_screenW, m_screenH }; }
     Rect workArea() const override { return { 0.0f, 0.0f, m_screenW, m_screenH }; }
     bool isKeyDownGlobal(Key) const override { return false; }
+    bool openUrl(Str url) override {
+        if (url.empty()) return false;
+        std::string s(url);
+        pid_t pid = fork();
+        if (pid == 0) {
+            execlp("xdg-open", "xdg-open", s.c_str(), static_cast<char*>(nullptr));
+            _exit(127);
+        }
+        return pid > 0;
+    }
+    bool revealPath(Str path) override { return openUrl(path); }
     void* nativeHandle() const override { return reinterpret_cast<void*>(m_win); }
     f64 timeSeconds() const override { return monotonicSeconds() - m_start; }
 
@@ -343,6 +360,7 @@ private:
 }
 
 Platform* createLinuxPlatform() { return new X11Platform(); }
+void* linuxCurrentDisplay() { return gCurrentLinuxDpy; }
 
 }
 

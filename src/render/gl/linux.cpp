@@ -1,9 +1,10 @@
-#if defined(__linux__)
+#if defined(__linux__) && !defined(__ANDROID__)
 
 #include "render/core/plan.h"
 #include "render/gl/fxshaders.h"
 #include "render/gl/linuxabi.h"
 #include "render/gl/shaders.h"
+#include "render/png.h"
 #include "render/registry.h"
 #include <algorithm>
 #include <cmath>
@@ -156,24 +157,23 @@ public:
                 m_gl.useProgram(m_quadProg);
                 m_gl.uniform2f(m_gl.getUniformLocation(m_quadProg, "uView"), list.width, list.height);
                 m_gl.uniform1f(m_gl.getUniformLocation(m_quadProg, "uDpi"), list.dpiScale);
-                m_gl.uniform1i(m_gl.getUniformLocation(m_quadProg, "uBlur"), 0);
-                m_gl.uniform1i(m_gl.getUniformLocation(m_quadProg, "uImg"), 1);
+                m_gl.uniform1i(m_gl.getUniformLocation(m_quadProg, "uTex"), 0);
+                m_gl.activeTexture(kTexture0);
                 m_gl.bindVertexArray(m_qVao);
                 u32 cur = cmd.offset, end = cmd.offset + cmd.count;
                 while (cur < end) {
-                    const QuadInst& q0 = list.quads[cur];
+                    u32 tex = list.quads[cur].kind == QuadImage ? list.quads[cur].texId : 0u;
                     u32 runEnd = cur + 1;
-                    while (runEnd < end && list.quads[runEnd].texId == q0.texId && list.quads[runEnd].kind == q0.kind) ++runEnd;
-                    if (q0.kind == QuadImage && q0.texId != kNoTexture && q0.texId <= m_textures.size()) {
-                        m_gl.activeTexture(kTexture1);
-                        m_gl.bindTexture(kTexture2D, m_textures[q0.texId - 1].id);
-                    }
+                    while (runEnd < end && (list.quads[runEnd].kind == QuadImage ? list.quads[runEnd].texId : 0u) == tex) ++runEnd;
+                    GLuint glTex = (tex != kNoTexture && tex <= m_textures.size()) ? m_textures[tex - 1].id : 0u;
+                    m_gl.bindTexture(kTexture2D, glTex);
                     m_gl.drawArrays(kTriangles, static_cast<GLint>(cur * 6u), static_cast<GLsizei>((runEnd - cur) * 6u));
                     cur = runEnd;
                 }
             } else if (cmd.kind == CmdKind::Glyphs && cmd.count > 0 && m_atlas) {
                 m_gl.useProgram(m_glyphProg);
                 m_gl.uniform2f(m_gl.getUniformLocation(m_glyphProg, "uView"), list.width, list.height);
+                m_gl.uniform1f(m_gl.getUniformLocation(m_glyphProg, "uDpi"), list.dpiScale);
                 m_gl.uniform1i(m_gl.getUniformLocation(m_glyphProg, "uAtlas"), 0);
                 m_gl.activeTexture(kTexture0);
                 m_gl.bindTexture(kTexture2D, m_atlas);
@@ -182,6 +182,7 @@ public:
             } else if (cmd.kind == CmdKind::Tris && cmd.count > 0) {
                 m_gl.useProgram(m_triProg);
                 m_gl.uniform2f(m_gl.getUniformLocation(m_triProg, "uView"), list.width, list.height);
+                m_gl.uniform1f(m_gl.getUniformLocation(m_triProg, "uDpi"), list.dpiScale);
                 m_gl.bindVertexArray(m_tVao);
                 m_gl.drawArrays(kTriangles, static_cast<GLint>(cmd.offset), static_cast<GLsizei>(cmd.count));
             } else if (cmd.kind == CmdKind::Shader && cmd.offset < list.shaderCallCount) {
@@ -210,7 +211,14 @@ public:
         m_gl.swapBuffers(m_dpy, m_win);
     }
 
-    bool saveSnapshot(Str) override { return false; }
+    bool saveSnapshot(Str path) override {
+        if (!m_ctx || !m_dpy || !m_gl.readPixels || m_w == 0 || m_h == 0) return false;
+        m_gl.makeCurrent(m_dpy, m_win, m_ctx);
+        std::vector<u8> rgba(static_cast<size_t>(m_w) * m_h * 4u);
+        if (m_gl.pixelStorei) m_gl.pixelStorei(kUnpackAlignment, 1);
+        m_gl.readPixels(0, 0, static_cast<GLsizei>(m_w), static_cast<GLsizei>(m_h), kRgba, kUnsignedByte, rgba.data());
+        return writePngRgba(path, m_w, m_h, rgba.data(), m_w * 4u, true);
+    }
 
     TextureId createTextureRgba(u32 width, u32 height, const u8* rgba) override {
         if (!m_ctx || !rgba || width == 0 || height == 0) return kNoTexture;
@@ -225,6 +233,31 @@ public:
         m_gl.texImage2D(kTexture2D, 0, kRgba8, static_cast<GLsizei>(width), static_cast<GLsizei>(height), 0, kRgba, kUnsignedByte, rgba);
         m_textures.push_back({ id, width, height });
         return static_cast<TextureId>(m_textures.size());
+    }
+
+    bool updateTextureRgba(TextureId tex, u32 width, u32 height, const u8* rgba) override {
+        if (!m_ctx || tex == kNoTexture || tex > m_textures.size() || !rgba || width == 0 || height == 0) return false;
+        m_gl.makeCurrent(m_dpy, m_win, m_ctx);
+        auto& t = m_textures[tex - 1];
+        if (!t.id) return false;
+        m_gl.bindTexture(kTexture2D, t.id);
+        if (t.w != width || t.h != height) {
+            m_gl.texImage2D(kTexture2D, 0, kRgba8, static_cast<GLsizei>(width), static_cast<GLsizei>(height), 0, kRgba, kUnsignedByte, rgba);
+            t.w = width; t.h = height;
+        } else {
+            m_gl.texSubImage2D(kTexture2D, 0, 0, 0, static_cast<GLsizei>(width), static_cast<GLsizei>(height), kRgba, kUnsignedByte, rgba);
+        }
+        return true;
+    }
+
+    TextureId loadTexture(Str path) override {
+        u32 w = 0, h = 0; std::vector<u8> rgba;
+        return loadImageRgba(path, w, h, rgba) ? createTextureRgba(w, h, rgba.data()) : kNoTexture;
+    }
+
+    TextureId loadTextureFromMemory(Span<const u8> data) override {
+        u32 w = 0, h = 0; std::vector<u8> rgba;
+        return loadImageRgbaFromMemory(data, w, h, rgba) ? createTextureRgba(w, h, rgba.data()) : kNoTexture;
     }
 
     Vec2 textureSize(TextureId tex) const override {
@@ -281,7 +314,7 @@ private:
                 m_qVerts.push_back({ cx + lx * ca - ly * sa, cy + lx * sa + ly * ca, r0, g0, b0, a0,
                     q.x, q.y, q.w, q.h, q.radTL, q.radTR, q.radBR, q.radBL, q.bdrT, q.bdrR, q.bdrB, q.bdrL,
                     r1, g1, b1, a1, q.clipX, q.clipY, q.clipW, q.clipH, q.clipRadTL, q.clipRadTR, q.clipRadBR, q.clipRadBL,
-                    q.u0, q.v0, q.u1, q.v1, static_cast<f32>(q.kind), q.opacity * ops.quadOp[i], q.gradMode, static_cast<f32>(q.texId),
+                    q.u0, q.v0, q.u1, q.v1, static_cast<f32>(q.kind), q.opacity * ops.quadOp[i], q.gradMode, q.cornerSmooth,
                     q.shdOx, q.shdOy, q.shdBlur, q.shdSpread, q.rotRad, q.scaleX, q.scaleY, gAng, br, bg, bb, ba });
             }
         }

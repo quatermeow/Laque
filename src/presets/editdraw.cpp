@@ -10,11 +10,11 @@ f32 editorMeasureColX(Context& ui, Str line, i32 col, const TextStyle& ts) {
     if (limit > line.size()) limit = line.size();
     size_t i = 0;
     TextEngine& te = ui.textEngine();
-    f32 spAdv = te.glyphAdvance(' ', ts.family, ts.size, ts.weight);
+    f32 spAdv = te.glyphAdvanceOnly(' ', ts.family, ts.size, ts.weight);
     while (i < limit) {
         u32 cp = utf8Decode(line, i);
         if (cp == '\t') x += spAdv * 4.0f;
-        else x += te.glyphAdvance(cp, ts.family, ts.size, ts.weight);
+        else x += te.glyphAdvanceOnly(cp, ts.family, ts.size, ts.weight);
     }
     return x;
 }

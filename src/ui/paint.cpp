@@ -113,7 +113,7 @@ f32 blurFracForRadius(f32 radius) {
 
 }
 
-void ContextImpl::emitTree(u32 idx, Rect clip, Vec4 clipRad, f32 parentOpacity, Rect stickyView, Rect parentFlowRect, bool inScroll) {
+void ContextImpl::emitTree(u32 idx, Rect clip, Vec4 clipRad, f32 parentOpacity, Rect stickyView, Rect parentFlowRect, bool inScroll, Id scrollParentId) {
     if (idx == kInvalidIndex) return;
     LayoutNode& n = tree.get(idx);
     if (n.style.display == Display::None) return;
@@ -148,34 +148,41 @@ void ContextImpl::emitTree(u32 idx, Rect clip, Vec4 clipRad, f32 parentOpacity, 
         }
     }
     Rect r = { n.rectX, n.rectY, n.rectW, n.rectH };
+    if (n.id != kNoId) {
+        if (WidgetState* sws = states.find(n.id)) sws->scrollParent = scrollParentId;
+    }
     f32 op = parentOpacity * n.style.opacity;
     u8 layer = n.layer;
 
     bool isHidden = (n.style.visibility == Visibility::Hidden);
     if (!isHidden && n.style.pointer != PointerEvents::None && n.id != kNoId && (n.style.interactive || n.style.caption || n.style.scrollX || n.style.scrollY)) {
-        HitEntry h{};
-        h.id = n.id;
-        h.rect = r;
-        h.clip = clip;
-        h.clipRad = clipRad;
-        h.layer = layer;
-        h.interactive = n.style.interactive;
-        h.focusable = n.style.focusable;
-        h.caption = n.style.caption;
-        h.scrollX = n.style.scrollX;
-        h.scrollY = n.style.scrollY;
-        h.cursor = n.style.cursor;
-        hits.push_back(h);
+        if (!intersectRect(r, clip).empty()) {
+            HitEntry h{};
+            h.id = n.id;
+            h.rect = r;
+            h.clip = clip;
+            h.clipRad = clipRad;
+            h.layer = layer;
+            h.interactive = n.style.interactive;
+            h.focusable = n.style.focusable;
+            h.caption = n.style.caption;
+            h.scrollX = n.style.scrollX;
+            h.scrollY = n.style.scrollY;
+            h.cursor = n.style.cursor;
+            hits.push_back(h);
+        }
     }
 
     if (op <= 0.002f || isHidden) return;
 
     if (n.kind == NodeKind::Icon) {
+        if (intersectRect(r, clip).empty()) return;
         emitIconGeometry(*this, n.icon, r, n.iconColor.mulAlpha(op), clip, clipRad, layer);
         return;
     }
 
     if (n.kind == NodeKind::Text) {
+        if (intersectRect(r, clip).empty()) return;
         Vec2 tp = { r.x, r.y };
         if (n.textStyle.align == TextAlign::Center) {
             tp.x = r.x + (r.w - n.fitW) * 0.5f;
@@ -336,10 +343,15 @@ void ContextImpl::emitTree(u32 idx, Rect clip, Vec4 clipRad, f32 parentOpacity, 
 
     Rect childClip = clip;
     Vec4 childClipRad = clipRad;
-    if (n.style.clip || n.style.scrollX || n.style.scrollY) {
+    bool clipsChildren = n.style.clip || n.style.scrollX || n.style.scrollY;
+    if (clipsChildren) {
         childClip = intersectRect(clip, r);
         if (n.style.radius.any()) childClipRad = n.style.radius.vec4();
         else childClipRad = {};
+        if (childClip.empty()) {
+            if (useGroupLayer) emitPopLayerRaw(*this, layer);
+            return;
+        }
     }
 
     if (n.customDrawIdx != kInvalidIndex && n.customDrawIdx < customDraws.size() && owner) {
@@ -351,15 +363,16 @@ void ContextImpl::emitTree(u32 idx, Rect clip, Vec4 clipRad, f32 parentOpacity, 
     bool isScroll = n.style.scrollX || n.style.scrollY;
     Rect nextSticky = isScroll ? r : stickyView;
     bool nextInScroll = inScroll || isScroll;
+    Id nextScrollParent = (isScroll && n.id != kNoId) ? n.id : scrollParentId;
     bool hasStickyChild = false;
     for (u32 c = n.firstChild; c != kInvalidIndex; c = tree.get(c).nextSibling) {
         if (tree.get(c).style.pos == Position::Sticky) { hasStickyChild = true; continue; }
-        emitTree(c, childClip, childClipRad, useGroupLayer ? 1.0f : op, nextSticky, r, nextInScroll);
+        emitTree(c, childClip, childClipRad, useGroupLayer ? 1.0f : op, nextSticky, r, nextInScroll, nextScrollParent);
     }
     if (hasStickyChild) {
         for (u32 c = n.firstChild; c != kInvalidIndex; c = tree.get(c).nextSibling) {
             if (tree.get(c).style.pos == Position::Sticky) {
-                emitTree(c, childClip, childClipRad, useGroupLayer ? 1.0f : op, nextSticky, r, nextInScroll);
+                emitTree(c, childClip, childClipRad, useGroupLayer ? 1.0f : op, nextSticky, r, nextInScroll, nextScrollParent);
             }
         }
     }

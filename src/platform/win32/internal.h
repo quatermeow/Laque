@@ -27,6 +27,8 @@ struct Win32State {
     bool isPrimary = true;
     bool frameless = false;
     bool overlay = false;
+    bool startMaximized = false;
+    bool shown = false;
     bool focused = true;
     bool a11yRequested = false;
     void* accessible = nullptr;

@@ -164,6 +164,14 @@ const StateStore& Context::stateStore() const {
     return m_impl->stateStore;
 }
 
+void Context::setEventLogEnabled(bool enabled) {
+    m_impl->eventLogOn = enabled;
+}
+
+bool Context::eventLogEnabled() const {
+    return m_impl->eventLogOn;
+}
+
 void Context::logEvent(Str text) {
     ContextImpl& c = *m_impl;
     if (c.uiEventLog.size() >= 128) c.uiEventLog.pop_front();

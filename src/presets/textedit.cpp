@@ -15,23 +15,43 @@ i32 hitCol(Context& ui, Str line, f32 targetX, const TextStyle& ts) {
     f32 x = 0.0f;
     size_t i = 0;
     TextEngine& te = ui.textEngine();
-    f32 spAdv = te.glyphAdvance(' ', ts.family, ts.size, ts.weight);
+    f32 spAdv = te.glyphAdvanceOnly(' ', ts.family, ts.size, ts.weight);
     while (i < line.size()) {
         size_t prev = i;
         u32 cp = utf8Decode(line, i);
-        f32 adv = (cp == '\t') ? spAdv * 4.0f : te.glyphAdvance(cp, ts.family, ts.size, ts.weight);
+        f32 adv = (cp == '\t') ? spAdv * 4.0f : te.glyphAdvanceOnly(cp, ts.family, ts.size, ts.weight);
         if (targetX < x + adv * 0.5f) return static_cast<i32>(prev);
         x += adv;
     }
     return static_cast<i32>(line.size());
 }
 
-void deleteSelection(EditorState& st) {
-    if (!st.hasSelection()) return;
-    TextPos out{};
-    st.buf.erase(st.selStart(), st.selEnd(), out);
-    st.caret = out;
-    st.anchor = out;
+void applyEdit(EditorState& state, TextPos delA, TextPos delB, Str ins, bool allowCoalesce, f64 now) {
+    if (delB < delA) std::swap(delA, delB);
+    UndoEntry e{};
+    e.caretBefore = state.caret;
+    e.start = delA;
+    e.endBefore = delB;
+    if (delA != delB) {
+        e.removed = state.buf.slice(delA, delB);
+        TextPos out{};
+        state.buf.erase(delA, delB, out);
+    }
+    if (!ins.empty()) {
+        e.inserted.assign(ins.data(), ins.size());
+        TextPos end{};
+        state.buf.insert(delA, ins, end);
+        e.endAfter = end;
+        state.caret = end;
+    } else {
+        e.endAfter = delA;
+        state.caret = delA;
+    }
+    state.anchor = state.caret;
+    e.caretAfter = state.caret;
+    e.canCoalesce = allowCoalesce && (now - state.lastEditTime < 0.75);
+    state.lastEditTime = now;
+    state.buf.pushDelta(std::move(e));
 }
 
 }
@@ -108,8 +128,12 @@ Response editor(Context& ui, Id id, EditorState& state, const EditorStyle& style
     if (foc) {
         ui.setTextInputFocused(true);
         ui.setA11y(id, A11yRole::TextInput, "Editor", {});
+        f32 prevHalf = std::floor(state.blinkTime * 2.0f);
         state.blinkTime += ui.deltaTime();
-        ui.requestRedraw();
+        f32 curHalf = std::floor(state.blinkTime * 2.0f);
+        f32 rem = 0.52f - (state.blinkTime - curHalf * 0.5f);
+        if (curHalf != prevHalf) ui.requestRedraw();
+        ui.requestRedrawAfter(rem > 0.02f ? rem : 0.02f);
 
         auto keepVisible = [&] {
             f32 cy = topPad + static_cast<f32>(state.caret.line) * lineH;
@@ -198,130 +222,104 @@ Response editor(Context& ui, Id id, EditorState& state, const EditorStyle& style
         }
 
         if (!style.readOnly) {
+            f64 now = ui.time();
             if (ui.keyPressed(Key::Z, ModCtrl) && state.buf.performUndo(state.caret)) {
                 state.clearSelection();
                 changed = true;
                 keepVisible();
+                ui.requestRedraw();
             }
-            if (ui.keyPressed(Key::Y, ModCtrl) && state.buf.performRedo(state.caret)) {
+            if ((ui.keyPressed(Key::Y, ModCtrl) || ui.keyPressed(Key::Z, static_cast<u8>(ModCtrl | ModShift))) && state.buf.performRedo(state.caret)) {
                 state.clearSelection();
                 changed = true;
                 keepVisible();
+                ui.requestRedraw();
             }
             if (ui.keyPressed(Key::X, ModCtrl) && state.hasSelection()) {
-                std::string before = state.buf.dump();
-                TextPos cb = state.caret;
                 ui.setClipboard(state.buf.slice(state.selStart(), state.selEnd()));
-                deleteSelection(state);
-                state.buf.pushUndo(before, cb, state.buf.dump(), state.caret);
+                applyEdit(state, state.selStart(), state.selEnd(), {}, false, now);
                 changed = true;
                 keepVisible();
+                ui.requestRedraw();
             }
             if (ui.keyPressed(Key::V, ModCtrl)) {
                 Str clip = ui.clipboard();
                 if (!clip.empty()) {
-                    std::string before = state.buf.dump();
-                    TextPos cb = state.caret;
-                    deleteSelection(state);
-                    TextPos end{};
-                    state.buf.insert(state.caret, clip, end);
-                    state.caret = end;
-                    state.anchor = end;
-                    state.buf.pushUndo(before, cb, state.buf.dump(), state.caret);
+                    TextPos a = state.hasSelection() ? state.selStart() : state.caret;
+                    TextPos b = state.hasSelection() ? state.selEnd() : state.caret;
+                    applyEdit(state, a, b, clip, false, now);
                     changed = true;
                     keepVisible();
+                    ui.requestRedraw();
                 }
             }
             if (ui.keyPressed(Key::Enter, ModNone)) {
-                std::string before = state.buf.dump();
-                TextPos cb = state.caret;
-                deleteSelection(state);
+                TextPos a = state.hasSelection() ? state.selStart() : state.caret;
+                TextPos b = state.hasSelection() ? state.selEnd() : state.caret;
                 std::string indent;
-                for (char ch : state.buf.lines[state.caret.line]) {
+                for (char ch : state.buf.lines[a.line]) {
                     if (ch == ' ' || ch == '\t') indent.push_back(ch);
                     else break;
                 }
-                TextPos end{};
-                state.buf.insert(state.caret, "\n" + indent, end);
-                state.caret = end;
-                state.anchor = end;
-                state.buf.pushUndo(before, cb, state.buf.dump(), state.caret);
+                applyEdit(state, a, b, "\n" + indent, false, now);
                 changed = true;
                 keepVisible();
+                ui.requestRedraw();
             }
             if (ui.keyPressed(Key::Tab, ModNone)) {
-                std::string before = state.buf.dump();
-                TextPos cb = state.caret;
-                deleteSelection(state);
-                TextPos end{};
-                state.buf.insert(state.caret, "    ", end);
-                state.caret = end;
-                state.anchor = end;
-                state.buf.pushUndo(before, cb, state.buf.dump(), state.caret);
+                TextPos a = state.hasSelection() ? state.selStart() : state.caret;
+                TextPos b = state.hasSelection() ? state.selEnd() : state.caret;
+                applyEdit(state, a, b, "    ", false, now);
                 changed = true;
                 keepVisible();
+                ui.requestRedraw();
             }
             if (ui.keyPressed(Key::Backspace, ModNone)) {
-                std::string before = state.buf.dump();
-                TextPos cb = state.caret;
                 if (state.hasSelection()) {
-                    deleteSelection(state);
+                    applyEdit(state, state.selStart(), state.selEnd(), {}, false, now);
+                    changed = true;
                 } else if (state.caret.col > 0) {
                     i32 p = static_cast<i32>(utf8Prev(state.buf.lines[state.caret.line], static_cast<size_t>(state.caret.col)));
-                    TextPos out{};
-                    state.buf.erase({ state.caret.line, p }, state.caret, out);
-                    state.caret = out;
-                    state.anchor = out;
+                    applyEdit(state, { state.caret.line, p }, state.caret, {}, false, now);
+                    changed = true;
                 } else if (state.caret.line > 0) {
                     i32 prevLen = static_cast<i32>(state.buf.lines[state.caret.line - 1].size());
-                    TextPos out{};
-                    state.buf.erase({ state.caret.line - 1, prevLen }, { state.caret.line, 0 }, out);
-                    state.caret = out;
-                    state.anchor = out;
+                    applyEdit(state, { state.caret.line - 1, prevLen }, { state.caret.line, 0 }, {}, false, now);
+                    changed = true;
                 }
-                state.buf.pushUndo(before, cb, state.buf.dump(), state.caret);
-                changed = true;
                 keepVisible();
+                ui.requestRedraw();
             }
             if (ui.keyPressed(Key::Delete, ModNone)) {
-                std::string before = state.buf.dump();
-                TextPos cb = state.caret;
                 if (state.hasSelection()) {
-                    deleteSelection(state);
+                    applyEdit(state, state.selStart(), state.selEnd(), {}, false, now);
+                    changed = true;
                 } else if (state.caret.col < static_cast<i32>(state.buf.lines[state.caret.line].size())) {
                     i32 nx = static_cast<i32>(utf8Next(state.buf.lines[state.caret.line], static_cast<size_t>(state.caret.col)));
-                    TextPos out{};
-                    state.buf.erase(state.caret, { state.caret.line, nx }, out);
-                    state.caret = out;
-                    state.anchor = out;
+                    applyEdit(state, state.caret, { state.caret.line, nx }, {}, false, now);
+                    changed = true;
                 } else if (state.caret.line + 1 < state.buf.lineCount()) {
-                    TextPos out{};
-                    state.buf.erase(state.caret, { state.caret.line + 1, 0 }, out);
-                    state.caret = out;
-                    state.anchor = out;
+                    applyEdit(state, state.caret, { state.caret.line + 1, 0 }, {}, false, now);
+                    changed = true;
                 }
-                state.buf.pushUndo(before, cb, state.buf.dump(), state.caret);
-                changed = true;
                 keepVisible();
+                ui.requestRedraw();
             }
             auto chars = ui.textInputs();
             if (chars.count > 0) {
-                std::string before = state.buf.dump();
-                TextPos cb = state.caret;
-                deleteSelection(state);
                 std::string ins;
                 for (u32 i = 0; i < chars.count; ++i) {
                     char tmp[4];
                     u32 n = utf8Encode(chars[i], tmp);
                     ins.append(tmp, n);
                 }
-                TextPos end{};
-                state.buf.insert(state.caret, ins, end);
-                state.caret = end;
-                state.anchor = end;
-                state.buf.pushUndo(before, cb, state.buf.dump(), state.caret);
+                TextPos a = state.hasSelection() ? state.selStart() : state.caret;
+                TextPos b = state.hasSelection() ? state.selEnd() : state.caret;
+                bool coal = !state.hasSelection() && chars.count == 1 && chars[0] != ' ';
+                applyEdit(state, a, b, ins, coal, now);
                 changed = true;
                 keepVisible();
+                ui.requestRedraw();
             }
         }
     }

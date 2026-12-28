@@ -35,6 +35,8 @@ struct LayoutNode {
     f32 fitW = 0.0f;
     f32 fitH = 0.0f;
     f32 baseline = 0.0f;
+    f32 measuredTextH = 0.0f;
+    f32 measuredTextAsc = 0.0f;
     f32 rectX = 0.0f;
     f32 rectY = 0.0f;
     f32 rectW = 0.0f;

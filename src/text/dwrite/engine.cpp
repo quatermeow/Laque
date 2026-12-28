@@ -26,6 +26,9 @@ public:
             __uuidof(IDWriteFactory),
             reinterpret_cast<IUnknown**>(&m_st.factory));
         if (FAILED(hr) || !m_st.factory) return false;
+        if (SUCCEEDED(m_st.factory->QueryInterface(__uuidof(IDWriteFactory2), reinterpret_cast<void**>(&m_st.factory2))) && m_st.factory2) {
+            m_st.factory2->GetSystemFontFallback(&m_st.fallback);
+        }
         hr = m_st.factory->GetSystemFontCollection(&m_st.sysFonts, FALSE);
         if (FAILED(hr) || !m_st.sysFonts) return false;
         if (!initDWriteFaces(m_st)) return false;
@@ -35,15 +38,13 @@ public:
 
     void shutdown() override {
         releaseDWriteFaces(m_st);
-        if (m_st.sysFonts) {
-            m_st.sysFonts->Release();
-            m_st.sysFonts = nullptr;
-        }
-        if (m_st.factory) {
-            m_st.factory->Release();
-            m_st.factory = nullptr;
-        }
+        if (m_st.fallback) { m_st.fallback->Release(); m_st.fallback = nullptr; }
+        if (m_st.factory2) { m_st.factory2->Release(); m_st.factory2 = nullptr; }
+        if (m_st.sysFonts) { m_st.sysFonts->Release(); m_st.sysFonts = nullptr; }
+        if (m_st.factory) { m_st.factory->Release(); m_st.factory = nullptr; }
         m_st.cache.clear();
+        m_st.advanceCache.clear();
+        m_st.kernCache.clear();
         m_st.ready = false;
     }
 
@@ -56,8 +57,8 @@ public:
         }
     }
 
-    const FaceSlot& pickFace(TextFamily family, Weight weight) const {
-        return m_st.faces[static_cast<u32>(family) & 1u][static_cast<u32>(weight) & 3u];
+    const FaceSlot& pickFace(TextFamily family, Weight weight) {
+        return ensureDWriteFace(m_st, family, weight, false);
     }
 
     f32 lineHeight(const TextStyle& style) override {
@@ -88,23 +89,35 @@ public:
     }
 
     f32 glyphAdvance(u32 cp, TextFamily family, f32 size, Weight weight) override {
-        return glyph(cp, family, size, weight).advance;
+        return glyphAdvanceOnly(cp, family, size, weight);
+    }
+
+    f32 glyphAdvanceOnly(u32 cp, TextFamily family, f32 size, Weight weight) override {
+        if (!m_st.ready) return 0.0f;
+        return measureDWriteAdvance(m_st, cp, family, size, weight);
+    }
+
+    f32 kerningPair(u32 leftCp, u32 rightCp, TextFamily family, f32 size, Weight weight) override {
+        if (!m_st.ready) return 0.0f;
+        return measureDWriteKerning(m_st, leftCp, rightCp, family, size, weight);
     }
 
     TextMetrics measure(Str text, const TextStyle& style, f32 maxWidth) override {
+        const FaceSlot& fs = pickFace(style.family, style.weight);
         f32 lh = lineHeight(style);
         f32 asc = ascent(style);
-        f32 desc = style.size * pickFace(style.family, style.weight).descentRatio;
-        f32 capH = style.size * pickFace(style.family, style.weight).capHeightRatio;
+        f32 desc = style.size * fs.descentRatio;
+        f32 capH = style.size * fs.capHeightRatio;
         if (text.empty()) return { 0.0f, lh, asc, desc, lh, capH };
 
         f32 maxW = 0.0f;
         f32 curW = 0.0f;
         u32 lines = 1;
-        f32 spAdv = glyphAdvance(' ', style.family, style.size, style.weight);
+        f32 spAdv = glyphAdvanceOnly(' ', style.family, style.size, style.weight);
         size_t i = 0;
         size_t lastSpacePos = std::string_view::npos;
         f32 lastSpaceW = 0.0f;
+        u32 prevCp = 0;
 
         while (i < text.size()) {
             size_t next = i;
@@ -117,11 +130,17 @@ public:
                 if (curW > maxW) maxW = curW;
                 curW = 0.0f;
                 lastSpacePos = std::string_view::npos;
+                prevCp = 0;
                 ++lines;
                 i = next;
                 continue;
             }
-            f32 adv = (cp == '\t') ? spAdv * 4.0f : glyphAdvance(cp, style.family, style.size, style.weight) + style.tracking;
+            f32 adv = (cp == '\t')
+                ? spAdv * 4.0f
+                : (glyphAdvanceOnly(cp, style.family, style.size, style.weight) + style.tracking);
+            if (prevCp != 0 && cp != '\t') {
+                adv += kerningPair(prevCp, cp, style.family, style.size, style.weight);
+            }
             if (style.wrap && maxWidth > 16.0f && curW > 0.0f && curW + adv > maxWidth) {
                 if (lastSpacePos != std::string_view::npos && lastSpaceW > 0.0f) {
                     if (lastSpaceW > maxW) maxW = lastSpaceW;
@@ -132,11 +151,13 @@ public:
                     if (curW > maxW) maxW = curW;
                     curW = adv;
                 }
+                prevCp = cp;
                 ++lines;
                 i = next;
                 continue;
             }
             curW += adv;
+            prevCp = cp;
             if (cp == ' ') {
                 lastSpacePos = i;
                 lastSpaceW = curW;
@@ -148,15 +169,22 @@ public:
     }
 
     bool loadFont(Str path, TextFamily slot) override {
-        return loadDWriteFontFile(m_st, path, slot);
+        bool ok = loadDWriteFontFile(m_st, path, slot);
+        if (ok) { m_st.advanceCache.clear(); m_st.kernCache.clear(); }
+        return ok;
     }
     bool loadFontFromMemory(Span<const u8> data, TextFamily slot) override {
-        return loadDWriteFontMemory(m_st, data, slot);
+        bool ok = loadDWriteFontMemory(m_st, data, slot);
+        if (ok) { m_st.advanceCache.clear(); m_st.kernCache.clear(); }
+        return ok;
     }
     const u8* atlasData() const override { return m_st.atlas.data(); }
     u32 atlasWidth() const override { return m_st.atlas.width(); }
     u32 atlasHeight() const override { return m_st.atlas.height(); }
     bool atlasDirty() const override { return m_st.atlas.dirty(); }
+    bool atlasDirtyRect(u32& x0, u32& y0, u32& x1, u32& y1) const override {
+        return m_st.atlas.dirtyRect(x0, y0, x1, y1);
+    }
     void clearAtlasDirty() override { m_st.atlas.clearDirty(); }
     bool atlasWasReset() const override { return m_st.atlas.wasReset(); }
     void clearAtlasReset() override { m_st.atlas.clearReset(); }

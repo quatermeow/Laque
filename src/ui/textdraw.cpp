@@ -1,6 +1,7 @@
 #include "ui/internal.h"
 #include "core/str.h"
 #include <cmath>
+#include <cstring>
 
 namespace laque {
 
@@ -8,10 +9,16 @@ void emitStyledTextSpans(ContextImpl& ctx, Span<const TextSpan> spans, Vec2 pos,
     if (!ctx.text || spans.count == 0) return;
     f32 asc = ctx.text->ascent(style);
     f32 lineH = ctx.text->lineHeight(style);
-    f32 cx = std::floor(pos.x + 0.5f);
-    f32 cy = std::floor(pos.y + 0.5f);
+    f32 dpi = ctx.dpi > 0.25f ? ctx.dpi : 1.0f;
+    f32 invDpi = 1.0f / dpi;
+    auto snapPx = [dpi, invDpi](f32 v) { return std::floor(v * dpi + 0.5f) * invDpi; };
+    f32 cx = snapPx(pos.x);
+    f32 cy = snapPx(pos.y);
     f32 startX = cx;
     f32 boost = ctx.theme.dark ? 1.02f : 0.88f;
+    f32 clipTop = clip.y - lineH;
+    f32 clipBot = clip.bottom() + lineH;
+    f32 clipRight = clip.right() + style.size * 2.0f;
 
     auto decoLine = [&](f32 x0, f32 x1, f32 y, f32 th, u32 col) {
         if (x1 <= x0 + 0.5f) return;
@@ -28,6 +35,7 @@ void emitStyledTextSpans(ContextImpl& ctx, Span<const TextSpan> spans, Vec2 pos,
         if (style.strikethrough) decoLine(x0, x1, yBase + asc - style.size * 0.28f, th, col);
     };
 
+    u32 prevCp = 0;
     for (u32 si = 0; si < spans.count; ++si) {
         const TextSpan& sp = spans[si];
         u32 col = sp.color.pack();
@@ -40,38 +48,54 @@ void emitStyledTextSpans(ContextImpl& ctx, Span<const TextSpan> spans, Vec2 pos,
             if (cp == '\n') {
                 flushDeco(segStart, cx, cy, col);
                 cx = startX; segStart = startX; cy += lineH;
+                prevCp = 0;
+                continue;
+            }
+            if (cy < clipTop || cy > clipBot) {
+                prevCp = 0;
                 continue;
             }
             if (cp == '\t') {
-                cx += ctx.text->glyphAdvance(' ', style.family, style.size, wt) * 4.0f;
+                cx += ctx.text->glyphAdvanceOnly(' ', style.family, style.size, wt) * 4.0f;
+                prevCp = 0;
+                continue;
+            }
+            if (prevCp != 0) {
+                cx += ctx.text->kerningPair(prevCp, cp, style.family, style.size, wt);
+            }
+            if (cx > clipRight && !style.underline && !style.strikethrough) {
+                prevCp = cp;
                 continue;
             }
             GlyphInfo g = ctx.text->glyphStyled(cp, style.family, style.size, wt, style.italic);
             if (g.valid && g.w > 0.0f && g.h > 0.0f) {
-                f32 gx = std::floor(cx + g.bearingX + 0.5f);
-                f32 gy = std::floor(cy + asc - g.bearingY + 0.5f);
-                if (style.shadowColor.visible()) {
-                    GlyphInst sg{};
-                    sg.x = gx + style.shadowOx;
-                    sg.y = gy + style.shadowOy;
-                    sg.w = g.w; sg.h = g.h;
-                    sg.u0 = g.u0; sg.v0 = g.v0; sg.u1 = g.u1; sg.v1 = g.v1;
-                    sg.clipX = clip.x; sg.clipY = clip.y; sg.clipW = clip.w; sg.clipH = clip.h;
-                    sg.clipRadTL = clipRad.x; sg.clipRadTR = clipRad.y; sg.clipRadBR = clipRad.z; sg.clipRadBL = clipRad.w;
-                    sg.color = style.shadowColor.pack(); sg.gammaBoost = boost; sg.emissive = 0.0f;
-                    emitGlyphRaw(ctx, sg, layer);
+                f32 gx = snapPx(cx + g.bearingX);
+                f32 gy = snapPx(cy + asc - g.bearingY);
+                if (gx + g.w >= clip.x && gx <= clip.right()) {
+                    if (style.shadowColor.visible()) {
+                        GlyphInst sg{};
+                        sg.x = gx + style.shadowOx;
+                        sg.y = gy + style.shadowOy;
+                        sg.w = g.w; sg.h = g.h;
+                        sg.u0 = g.u0; sg.v0 = g.v0; sg.u1 = g.u1; sg.v1 = g.v1;
+                        sg.clipX = clip.x; sg.clipY = clip.y; sg.clipW = clip.w; sg.clipH = clip.h;
+                        sg.clipRadTL = clipRad.x; sg.clipRadTR = clipRad.y; sg.clipRadBR = clipRad.z; sg.clipRadBL = clipRad.w;
+                        sg.color = style.shadowColor.pack(); sg.gammaBoost = boost; sg.emissive = 0.0f;
+                        emitGlyphRaw(ctx, sg, layer);
+                    }
+                    GlyphInst gi{};
+                    gi.x = gx;
+                    gi.y = gy;
+                    gi.w = g.w; gi.h = g.h;
+                    gi.u0 = g.u0; gi.v0 = g.v0; gi.u1 = g.u1; gi.v1 = g.v1;
+                    gi.clipX = clip.x; gi.clipY = clip.y; gi.clipW = clip.w; gi.clipH = clip.h;
+                    gi.clipRadTL = clipRad.x; gi.clipRadTR = clipRad.y; gi.clipRadBR = clipRad.z; gi.clipRadBL = clipRad.w;
+                    gi.color = col; gi.gammaBoost = boost; gi.emissive = style.emissive;
+                    emitGlyphRaw(ctx, gi, layer);
                 }
-                GlyphInst gi{};
-                gi.x = gx;
-                gi.y = gy;
-                gi.w = g.w; gi.h = g.h;
-                gi.u0 = g.u0; gi.v0 = g.v0; gi.u1 = g.u1; gi.v1 = g.v1;
-                gi.clipX = clip.x; gi.clipY = clip.y; gi.clipW = clip.w; gi.clipH = clip.h;
-                gi.clipRadTL = clipRad.x; gi.clipRadTR = clipRad.y; gi.clipRadBR = clipRad.z; gi.clipRadBL = clipRad.w;
-                gi.color = col; gi.gammaBoost = boost; gi.emissive = style.emissive;
-                emitGlyphRaw(ctx, gi, layer);
             }
             cx += g.advance + style.tracking;
+            prevCp = cp;
         }
         flushDeco(segStart, cx, cy, col);
     }
@@ -84,22 +108,26 @@ void emitStyledText(ContextImpl& ctx, Str text, Vec2 pos, const TextStyle& style
             f32 avail = clip.right() - pos.x;
             TextMetrics m = ctx.text->measure(text, style, 0.0f);
             if (m.width > avail && avail > 12.0f) {
-                f32 ellW = ctx.text->measure("...", style, 0.0f).width;
+                f32 ellW = ctx.text->glyphAdvanceOnly('.', style.family, style.size, style.weight) * 3.0f;
                 size_t p = 0;
                 f32 w = 0.0f;
                 size_t cut = 0;
+                u32 prevCp = 0;
                 while (p < text.size()) {
                     size_t next = p;
                     u32 cp = utf8Decode(text, next);
-                    f32 adv = ctx.text->glyphAdvance(cp, style.family, style.size, style.weight) + style.tracking;
+                    f32 adv = ctx.text->glyphAdvanceOnly(cp, style.family, style.size, style.weight) + style.tracking;
+                    if (prevCp != 0) adv += ctx.text->kerningPair(prevCp, cp, style.family, style.size, style.weight);
                     if (w + adv + ellW > avail) break;
                     w += adv;
                     cut = next;
                     p = next;
+                    prevCp = cp;
                 }
-                std::string tmp(text.substr(0, cut));
-                tmp.append("...");
-                TextSpan sp{ tmp, style.color, style.weight };
+                char* buf = static_cast<char*>(ctx.arena.alloc(cut + 3, 1));
+                if (cut > 0) std::memcpy(buf, text.data(), cut);
+                buf[cut] = '.'; buf[cut + 1] = '.'; buf[cut + 2] = '.';
+                TextSpan sp{ Str{ buf, cut + 3 }, style.color, style.weight };
                 emitStyledTextSpans(ctx, { &sp, 1 }, pos, style, clip, clipRad, layer);
                 return;
             }
@@ -112,35 +140,44 @@ void emitStyledText(ContextImpl& ctx, Str text, Vec2 pos, const TextStyle& style
     f32 lineH = ctx.text ? ctx.text->lineHeight(style) : style.size * style.lineHeight;
     f32 maxW = clip.right() - pos.x;
     if (maxW < 24.0f) maxW = 24.0f;
+    f32 clipTop = clip.y - lineH;
+    f32 clipBot = clip.bottom() + lineH;
     size_t i = 0;
     f32 cy = pos.y;
     while (i < text.size()) {
         size_t lineStart = i;
         size_t lastSpace = std::string_view::npos;
         f32 w = 0.0f;
+        u32 prevCp = 0;
         while (i < text.size()) {
             size_t next = i;
             u32 cp = utf8Decode(text, next);
             if (cp == '\n') {
-                TextSpan sp{ text.substr(lineStart, i - lineStart), style.color, style.weight };
-                emitStyledTextSpans(ctx, { &sp, 1 }, { pos.x, cy }, style, clip, clipRad, layer);
-                i = next; cy += lineH; lineStart = i; w = 0.0f; lastSpace = std::string_view::npos;
+                if (cy >= clipTop && cy <= clipBot) {
+                    TextSpan sp{ text.substr(lineStart, i - lineStart), style.color, style.weight };
+                    emitStyledTextSpans(ctx, { &sp, 1 }, { pos.x, cy }, style, clip, clipRad, layer);
+                }
+                i = next; cy += lineH; lineStart = i; w = 0.0f; lastSpace = std::string_view::npos; prevCp = 0;
                 continue;
             }
             if (cp == ' ') lastSpace = i;
-            f32 adv = ctx.text ? ctx.text->glyphAdvance(cp, style.family, style.size, style.weight) : style.size * 0.55f;
+            f32 adv = ctx.text ? ctx.text->glyphAdvanceOnly(cp, style.family, style.size, style.weight) : style.size * 0.55f;
+            if (ctx.text && prevCp != 0) adv += ctx.text->kerningPair(prevCp, cp, style.family, style.size, style.weight);
             if (w > 0.0f && w + adv > maxW) {
                 size_t end = lastSpace != std::string_view::npos ? lastSpace : i;
-                TextSpan sp{ text.substr(lineStart, end - lineStart), style.color, style.weight };
-                emitStyledTextSpans(ctx, { &sp, 1 }, { pos.x, cy }, style, clip, clipRad, layer);
+                if (cy >= clipTop && cy <= clipBot) {
+                    TextSpan sp{ text.substr(lineStart, end - lineStart), style.color, style.weight };
+                    emitStyledTextSpans(ctx, { &sp, 1 }, { pos.x, cy }, style, clip, clipRad, layer);
+                }
                 i = (lastSpace != std::string_view::npos) ? lastSpace + 1 : end;
-                cy += lineH; lineStart = i; w = 0.0f; lastSpace = std::string_view::npos;
+                cy += lineH; lineStart = i; w = 0.0f; lastSpace = std::string_view::npos; prevCp = 0;
                 continue;
             }
             w += adv + style.tracking;
+            prevCp = cp;
             i = next;
         }
-        if (lineStart < text.size()) {
+        if (lineStart < text.size() && cy >= clipTop && cy <= clipBot) {
             TextSpan sp{ text.substr(lineStart, text.size() - lineStart), style.color, style.weight };
             emitStyledTextSpans(ctx, { &sp, 1 }, { pos.x, cy }, style, clip, clipRad, layer);
         }

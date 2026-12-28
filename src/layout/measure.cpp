@@ -64,6 +64,8 @@ void measureWidths(NodeTree& tree, TextEngine& text, Arena& arena, u32 idx) {
         TextMetrics m = text.measure(full, n.textStyle, 0.0f);
         n.fitW = clampDim(std::ceil(m.width), n.style.minW, n.style.maxW);
         n.rectW = n.fitW;
+        n.measuredTextH = m.height > 0.0f ? m.height : text.lineHeight(n.textStyle);
+        n.measuredTextAsc = m.ascent > 0.0f ? m.ascent : text.ascent(n.textStyle);
         return;
     }
 
@@ -131,6 +133,12 @@ void measureHeights(NodeTree& tree, TextEngine& text, Arena& arena, u32 idx) {
     }
 
     if (n.kind == NodeKind::Text) {
+        if (!n.textStyle.wrap && n.measuredTextH > 0.0f) {
+            n.fitH = clampDim(n.measuredTextH, n.style.minH, n.style.maxH);
+            n.rectH = n.fitH;
+            n.baseline = n.measuredTextAsc;
+            return;
+        }
         char stackBuf[256];
         Str full = n.spans.count > 0 ? joinSpansArena(n.spans, arena, stackBuf, sizeof(stackBuf)) : n.text;
         f32 wrapW = n.textStyle.wrap ? (n.rectW > 1.0f ? n.rectW : 0.0f) : 0.0f;

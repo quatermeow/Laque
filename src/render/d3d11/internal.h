@@ -1,9 +1,9 @@
 #pragma once
 
 #include <backend.h>
-#include <d3d11.h>
+#include <d3d11_1.h>
 #include <dcomp.h>
-#include <dxgi1_2.h>
+#include <dxgi1_4.h>
 #include <string>
 #include <vector>
 #include <windows.h>
@@ -77,6 +77,8 @@ struct TextureSlot {
     ID3D11ShaderResourceView* srv = nullptr;
     u32 width = 0;
     u32 height = 0;
+    bool dynamicSingleMip = false;
+    bool isFloat = false;
 };
 
 struct ShaderSlot {
@@ -87,13 +89,18 @@ struct D3D11State {
     HWND hwnd = nullptr;
     ID3D11Device* device = nullptr;
     ID3D11DeviceContext* ctx = nullptr;
+    ID3D11DeviceContext1* ctx1 = nullptr;
     IDXGISwapChain1* swap = nullptr;
+    HANDLE frameLatencyWait = nullptr;
+    bool latencySignaled = true;
     ID3D11Texture2D* backBuf = nullptr;
     ID3D11RenderTargetView* rtv = nullptr;
     IDCompositionDevice* dcompDev = nullptr;
     IDCompositionTarget* dcompTarget = nullptr;
     IDCompositionVisual* dcompVisual = nullptr;
     bool transparent = false;
+    bool isChild = false;
+    D3D11State* sharedOwner = nullptr;
 
     ID3D11Texture2D* sceneCopy = nullptr;
     ID3D11ShaderResourceView* sceneSrv = nullptr;
@@ -133,7 +140,12 @@ struct D3D11State {
     std::string lastShaderError;
 
     ID3D11VertexShader* quadVS = nullptr;
-    ID3D11PixelShader* quadPS = nullptr;
+    ID3D11PixelShader* quadSolidPS = nullptr;
+    ID3D11PixelShader* quadSolidNBPS = nullptr;
+    ID3D11PixelShader* quadShadowPS = nullptr;
+    ID3D11PixelShader* quadInsetPS = nullptr;
+    ID3D11PixelShader* quadImagePS = nullptr;
+    ID3D11PixelShader* quadBackdropPS = nullptr;
     ID3D11VertexShader* glyphVS = nullptr;
     ID3D11PixelShader* glyphPS = nullptr;
     ID3D11VertexShader* triVS = nullptr;
@@ -160,6 +172,9 @@ struct D3D11State {
     ID3D11Buffer* blurCB = nullptr;
     ID3D11Buffer* bloomCB = nullptr;
     ID3D11Buffer* drawCB = nullptr;
+    ID3D11Buffer* drawRingCB = nullptr;
+    u32 drawRingCursor = 0;
+    u32 drawRingCap = 0;
     ID3D11Buffer* shaderCB = nullptr;
     ID3D11Buffer* layerCB = nullptr;
     ID3D11Buffer* quadBuf = nullptr;
@@ -174,6 +189,7 @@ struct D3D11State {
     u32 width = 1280;
     u32 height = 800;
     bool blurValid = false;
+    u32 blurBuiltLevels = 0;
     bool bloomActive = false;
 };
 
@@ -197,6 +213,9 @@ void popD3D11Layer(D3D11State& st);
 void releaseD3D11Layers(D3D11State& st);
 
 TextureId createD3D11TextureRgba(D3D11State& st, u32 width, u32 height, const u8* rgba);
+bool updateD3D11TextureRgba(D3D11State& st, TextureId tex, u32 width, u32 height, const u8* rgba);
+TextureId createD3D11TextureFloat(D3D11State& st, u32 width, u32 height, const f32* rgba);
+bool updateD3D11TextureFloat(D3D11State& st, TextureId tex, u32 width, u32 height, const f32* rgba);
 TextureId loadD3D11Texture(D3D11State& st, Str path);
 TextureId loadD3D11TextureFromMemory(D3D11State& st, Span<const u8> data);
 Vec2 getD3D11TextureSize(const D3D11State& st, TextureId tex);
