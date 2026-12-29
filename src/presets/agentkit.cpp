@@ -266,7 +266,7 @@ void stepper(Context& ui, Span<const Str> steps, i32 current) {
                     if (done) {
                         ui.icon(Icon::Check, 12.0f, Color::hex(0x0A0C10));
                     } else {
-                        char num[8];
+                        char num[16];
                         std::snprintf(num, sizeof(num), "%u", i + 1);
                         ui.text(num, TextStyle{}.sz(11.0f).wt(Weight::SemiBold).col(active ? t.accentText : t.muted));
                     }

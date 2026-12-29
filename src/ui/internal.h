@@ -113,13 +113,55 @@ struct DragValue {
     f32 startPos = 0.0f;
 };
 
+inline Theme coreDefaultTheme() {
+    Theme t{};
+    t.name = "Obsidian";
+    t.dark = true;
+    t.bg = Color::hex(0x0C0C0E);
+    t.chrome = Color::hex(0x111114);
+    t.surfaceAlt = Color::hex(0x141418);
+    t.surface = Color::hex(0x19191E);
+    t.elevated = Color::hex(0x23232A);
+    t.glass = Color::rgba(20, 20, 25, 224);
+    t.border = Color::rgba(116, 116, 128, 22);
+    t.borderStrong = Color::rgba(150, 150, 165, 32);
+    t.rim = Color::rgba(165, 165, 180, 14);
+    t.text = Color::hex(0xECECEF);
+    t.muted = Color::hex(0x9898A4);
+    t.subtle = Color::hex(0x646470);
+    t.accent = Color::hex(0xE8E9EE);
+    t.accentHover = Color::hex(0xFFFFFF);
+    t.accentSoft = Color::rgba(160, 162, 176, 14);
+    t.accentText = Color::hex(0x111114);
+    t.hoverBg = Color::rgba(125, 125, 140, 12);
+    t.activeBg = Color::rgba(148, 148, 164, 18);
+    t.selection = Color::rgba(150, 165, 210, 32);
+    t.ok = Color::hex(0x4ADE80);
+    t.warn = Color::hex(0xF5B942);
+    t.err = Color::hex(0xF87171);
+    t.info = Color::hex(0x60A5FA);
+    t.shadow = Color::rgba(0, 0, 0, 178);
+    t.codeBg = Color::hex(0x0D0D10);
+    t.codeLine = Color::rgba(110, 110, 122, 7);
+    t.codeGutter = Color::hex(0x52525C);
+    t.synKeyword = Color::hex(0xF48FB1);
+    t.synType = Color::hex(0x88C8F7);
+    t.synFunc = Color::hex(0xE2E8F0);
+    t.synString = Color::hex(0x96DFAC);
+    t.synNumber = Color::hex(0xF7C97E);
+    t.synPreproc = Color::hex(0xB794F4);
+    t.synComment = Color::hex(0x5F5F6B);
+    t.synPunct = Color::hex(0x8C8C98);
+    return t;
+}
+
 struct ContextImpl {
     Context* owner = nullptr;
     Platform* platform = nullptr;
     Renderer* renderer = nullptr;
     TextEngine* text = nullptr;
 
-    Theme theme = obsidianDark();
+    Theme theme = coreDefaultTheme();
     BloomConfig bloom{};
     Arena arena{ 262144 };
     NodeTree tree{};
@@ -151,6 +193,9 @@ struct ContextImpl {
     DrawList drawList{};
     FrameStats stats{};
 
+    TextureId colorEmojiTex = kNoTexture;
+    u32 colorEmojiW = 0;
+    u32 colorEmojiH = 0;
     u32 frame = 1;
     u32 autoCounter = 1;
     f32 viewW = 1280.0f;
@@ -269,5 +314,6 @@ void emitStyledTextSpans(ContextImpl& ctx, Span<const TextSpan> spans, Vec2 pos,
 Vec2 applyTransformStack(const ContextImpl& ctx, Vec2 p);
 void finalizeDragDrop(ContextImpl& ctx);
 void finalizeAccessibility(ContextImpl& ctx);
+void syncColorEmojiAtlas(ContextImpl& ctx);
 
 }

@@ -23,6 +23,8 @@ void VkProcs::load(VkInstance inst) {
     createWin32Surf = reinterpret_cast<PfnCreateWin32Surface>(g("vkCreateWin32SurfaceKHR"));
 #endif
     createXlibSurf = reinterpret_cast<PfnCreateXlibSurface>(g("vkCreateXlibSurfaceKHR"));
+    createWaylandSurf = reinterpret_cast<PfnCreateWaylandSurface>(g("vkCreateWaylandSurfaceKHR"));
+    createMetalSurf = reinterpret_cast<PfnCreateMetalSurface>(g("vkCreateMetalSurfaceEXT"));
     createAndroidSurf = reinterpret_cast<PfnCreateAndroidSurface>(g("vkCreateAndroidSurfaceKHR"));
     destroySurface = reinterpret_cast<PfnDestroySurface>(g("vkDestroySurfaceKHR"));
     getSurfSupport = reinterpret_cast<PfnGetSurfSupport>(g("vkGetPhysicalDeviceSurfaceSupportKHR"));

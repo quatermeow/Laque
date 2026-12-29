@@ -1,0 +1,18 @@
+name: Feature request
+description: Suggest a capability, backend improvement, or widget idea
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What are you building and what is missing today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed design
+      description: Keep it aligned with zero dependencies, no CMake, and clean core boundaries.
+    validations:
+      required: true

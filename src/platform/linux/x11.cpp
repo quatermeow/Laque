@@ -359,7 +359,7 @@ private:
 
 }
 
-Platform* createLinuxPlatform() { return new X11Platform(); }
+Platform* createX11Platform() { return new X11Platform(); }
 void* linuxCurrentDisplay() { return gCurrentLinuxDpy; }
 
 }

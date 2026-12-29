@@ -12,6 +12,8 @@
 
 namespace laque {
 
+struct SvgDoc;
+
 struct Response {
     Id id = kNoId;
     Rect rect = {};
@@ -182,9 +184,16 @@ public:
         bool checked = false, bool hasChecked = false, bool disabled = false);
     Span<const A11yNode> a11yNodes() const;
     bool findA11yNode(Id id, A11yNode& out) const;
+    bool findA11yByName(Str name, A11yNode& out, A11yRole role = A11yRole::None) const;
     bool a11yFocusedNode(A11yNode& out) const;
     void dumpA11yJson(std::string& out) const;
+    void auditUiJson(std::string& out) const;
     void injectClick(Id id);
+    bool injectClickByName(Str name, A11yRole role = A11yRole::None);
+    void injectHover(Id id);
+    void injectMove(f32 x, f32 y);
+    void injectScroll(f32 x, f32 y, f32 dy, f32 dx = 0.0f);
+    void injectDrag(f32 x0, f32 y0, f32 x1, f32 y1, i32 steps = 4);
     void injectKey(Key key, u8 mods = ModNone);
     void injectText(Str utf8);
     void setStrictIds(bool enabled);
@@ -284,6 +293,9 @@ public:
     void emitGlowCircle(Vec2 center, f32 radius, const GlowStyle& glow, u8 layer = 0);
     void emitImage(TextureId tex, Rect r, Radius rad = {}, Color tint = Color::white(), ImageFit fit = ImageFit::Cover, u8 layer = 0);
     void emitImage(TextureId tex, Rect r, Rect clip, Vec4 clipRad, Radius rad = {}, ImageFit fit = ImageFit::Cover, Color tint = Color::white(), f32 emissive = 0.0f, u8 layer = 0);
+    void emitSvg(const SvgDoc& doc, Rect dst, Rect clip = {}, Vec4 clipRad = {}, f32 opacity = 1.0f, u8 layer = 0);
+    TextureId createSvgTexture(const SvgDoc& doc, u32 width, u32 height);
+    TextureId loadSvgTexture(Str path, u32 width = 0, u32 height = 0);
     void emitShader(ShaderId shader, Rect r, Rect clip, Vec4 clipRad = {}, Radius rad = {}, const ShaderParams& params = {}, f32 opacity = 1.0f, f32 emissive = 0.0f, u8 layer = 0, TextureId tex = kNoTexture);
 
     TextMetrics measureText(Str text, const TextStyle& style = {}, f32 maxWidth = 0.0f);

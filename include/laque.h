@@ -10,6 +10,7 @@
 #include "state.h"
 #include "draw.h"
 #include "path.h"
+#include "svg.h"
 #include "icons.h"
 #include "backend.h"
 #include "context.h"

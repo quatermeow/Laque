@@ -2,14 +2,15 @@
 
 <h1>Guide</h1>
 
-<p>Setup, layout cookbook, and practical examples for <strong>Laque v0.5</strong>.</p>
+<p>Setup, layout cookbook, and practical examples for <strong>Laque v0.6</strong>.</p>
 
 <p>
   <a href="../../README.md">← README</a> &nbsp;·&nbsp;
   <strong>Guide</strong> &nbsp;·&nbsp;
   <a href="api.md">API</a> &nbsp;·&nbsp;
   <a href="widgets.md">Widgets</a> &nbsp;·&nbsp;
-  <a href="architecture.md">Architecture</a>
+  <a href="architecture.md">Architecture</a> &nbsp;·&nbsp;
+  <a href="ai.md">AI</a>
 </p>
 
 </div>
@@ -213,7 +214,7 @@ renderer.render(ui.drawList());
 
 ### Working Notes
 
-- All five GPU backends apply the exact piecewise `IEC 61966-2-1` `sRGB` curve, so `Color::hex(0x181725)` renders as `#181725` with no manual gamma compensation.
+- All eight GPU backends apply the exact piecewise `IEC 61966-2-1` `sRGB` curve, so `Color::hex(0x181725)` renders as `#181725` with no manual gamma compensation.
 - For recessed dark-mode tracks, prefer dark translucent fills (`Color::rgba(0, 0, 0, 72..96)`).
 - Pass stable string or hashed IDs to stateful controls and repeated rows.
 - `Span<T>` stores `.ptr` and `.count`. `Color::fromHsv(hDeg, s, v, a)` takes `hDeg` in `0..360` and `s, v, a` in `0..1`.

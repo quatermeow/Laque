@@ -26,10 +26,12 @@ struct GlyphBox {
 
 class Font {
 public:
-    bool load(Span<const u8> bytes);
+    bool load(Span<const u8> bytes, u32 faceIndex = 0);
     bool valid() const { return m_valid; }
+    static u32 collectionFaceCount(Span<const u8> bytes);
 
     u16 glyphIndex(u32 codepoint) const;
+    bool hasGlyph(u32 codepoint) const { return glyphIndex(codepoint) != 0; }
     i32 advanceWidth(u16 gid) const;
     i32 leftSideBearing(u16 gid) const;
     i32 kerning(u16 leftGid, u16 rightGid) const;
@@ -42,6 +44,7 @@ public:
     i32 unitsPerEm() const { return m_unitsPerEm; }
 
     bool buildEdges(u16 gid, f32 scale, std::vector<Edge>& out, GlyphBox& box) const;
+    bool rasterizeColorGlyph(u16 gid, f32 scale, std::vector<u8>& outRgba, u32& outW, u32& outH, GlyphBox& outBox) const;
 
 private:
     struct ContourPt {
@@ -59,6 +62,7 @@ private:
 
     std::vector<u8> m_data;
     bool m_valid = false;
+    u32 m_dirOffset = 0;
     u16 m_numTables = 0;
     u32 m_cmapOff = 0;
     u32 m_cmapLen = 0;

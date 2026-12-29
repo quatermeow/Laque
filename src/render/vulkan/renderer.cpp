@@ -9,7 +9,9 @@
 
 #if !defined(_WIN32)
 #include <dlfcn.h>
-#if !defined(__ANDROID__)
+#if defined(__APPLE__)
+#include "platform/macos/platform.h"
+#elif !defined(__ANDROID__)
 #include "platform/linux/platform.h"
 #endif
 #endif
@@ -35,8 +37,10 @@ public:
         const char* instExts[] = { "VK_KHR_surface", "VK_KHR_win32_surface" };
 #elif defined(__ANDROID__)
         const char* instExts[] = { "VK_KHR_surface", "VK_KHR_android_surface" };
+#elif defined(__APPLE__)
+        const char* instExts[] = { "VK_KHR_surface", "VK_EXT_metal_surface" };
 #else
-        const char* instExts[] = { "VK_KHR_surface", "VK_KHR_xlib_surface" };
+        const char* instExts[] = { "VK_KHR_surface", linuxIsWayland() ? "VK_KHR_wayland_surface" : "VK_KHR_xlib_surface" };
 #endif
         vk::VkInstanceCreateInfo ici{ vk::kSTypeInstanceCI, nullptr, 0, &app, 0, nullptr, 2, instExts };
         if (createInst(&ici, nullptr, &m_st.inst) != vk::kSuccess || !m_st.inst) return false;
@@ -304,6 +308,12 @@ private:
         m_lib = dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL);
         if (!m_lib) return false;
         m_st.p.getInstProc = reinterpret_cast<vk::PfnGetInstanceProcAddr>(dlsym(m_lib, "vkGetInstanceProcAddr"));
+#elif defined(__APPLE__)
+        m_lib = dlopen("libvulkan.1.dylib", RTLD_NOW | RTLD_LOCAL);
+        if (!m_lib) m_lib = dlopen("libvulkan.dylib", RTLD_NOW | RTLD_LOCAL);
+        if (!m_lib) m_lib = dlopen("libMoltenVK.dylib", RTLD_NOW | RTLD_LOCAL);
+        if (!m_lib) return false;
+        m_st.p.getInstProc = reinterpret_cast<vk::PfnGetInstanceProcAddr>(dlsym(m_lib, "vkGetInstanceProcAddr"));
 #else
         m_lib = dlopen("libvulkan.so.1", RTLD_NOW | RTLD_LOCAL);
         if (!m_lib) return false;
@@ -331,7 +341,20 @@ private:
         if (!m_st.p.createAndroidSurf) return false;
         vk::VkAndroidSurfaceCreateInfoKHR sci{ vk::kSTypeAndroidSurfaceCI, nullptr, 0, nativeWindow };
         return m_st.p.createAndroidSurf(m_st.inst, &sci, nullptr, &m_st.surface) == vk::kSuccess && m_st.surface;
+#elif defined(__APPLE__)
+        if (!m_st.p.createMetalSurf) return false;
+        void* layer = macosMetalLayer(nativeWindow);
+        if (!layer) return false;
+        vk::VkMetalSurfaceCreateInfoEXT sci{ vk::kSTypeMetalSurfaceCI, nullptr, 0, layer };
+        return m_st.p.createMetalSurf(m_st.inst, &sci, nullptr, &m_st.surface) == vk::kSuccess && m_st.surface;
 #else
+        if (linuxIsWayland()) {
+            if (!m_st.p.createWaylandSurf) return false;
+            void* dpy = linuxCurrentWaylandDisplay();
+            if (!dpy) return false;
+            vk::VkWaylandSurfaceCreateInfoKHR sci{ vk::kSTypeWaylandSurfaceCI, nullptr, 0, dpy, nativeWindow };
+            return m_st.p.createWaylandSurf(m_st.inst, &sci, nullptr, &m_st.surface) == vk::kSuccess && m_st.surface;
+        }
         if (!m_st.p.createXlibSurf) return false;
         void* dpy = linuxCurrentDisplay();
         if (!dpy) return false;

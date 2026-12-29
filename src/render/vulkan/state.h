@@ -81,6 +81,8 @@ struct VkProcs {
     PfnCreateWin32Surface createWin32Surf = nullptr;
 #endif
     PfnCreateXlibSurface createXlibSurf = nullptr;
+    PfnCreateWaylandSurface createWaylandSurf = nullptr;
+    PfnCreateMetalSurface createMetalSurf = nullptr;
     PfnCreateAndroidSurface createAndroidSurf = nullptr;
     PfnDestroySurface destroySurface = nullptr;
     PfnGetSurfSupport getSurfSupport = nullptr;

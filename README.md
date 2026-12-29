@@ -8,7 +8,7 @@
 
 <p>
   <img src="https://img.shields.io/badge/C%2B%2B20-4A4D55?style=for-the-badge&logo=cplusplus&logoColor=white" alt="C++20" />
-  <img src="https://img.shields.io/badge/D3D11_%7C_D3D12_%7C_D3D9_%7C_GL_%7C_GLES3_%7C_VK-4A4D55?style=for-the-badge&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSJ3aGl0ZSIgc3Ryb2tlLXdpZHRoPSIyLjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI%2BPHJlY3QgeD0iMiIgeT0iMyIgd2lkdGg9IjIwIiBoZWlnaHQ9IjE0IiByeD0iMiIvPjxwYXRoIGQ9Ik04IDIxaDhNMTIgMTd2NCIvPjwvc3ZnPg%3D%3D" alt="Graphics backends" />
+  <a href="docs/specs/architecture.md#gpu-backends"><img src="https://img.shields.io/badge/D3D_%C2%B7_GL_%C2%B7_VK_%C2%B7_METAL_%C2%B7_WEB-4A4D55?style=for-the-badge&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSJ3aGl0ZSIgc3Ryb2tlLXdpZHRoPSIyLjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI%2BPHJlY3QgeD0iMiIgeT0iMyIgd2lkdGg9IjIwIiBoZWlnaHQ9IjE0IiByeD0iMiIvPjxwYXRoIGQ9Ik04IDIxaDhNMTIgMTd2NCIvPjwvc3ZnPg%3D%3D" alt="Graphics backends" /></a>
   <img src="https://img.shields.io/badge/Zero_Dependencies-4A4D55?style=for-the-badge&logo=lightning&logoColor=white" alt="Zero Dependencies" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/MIT-4A4D55?style=for-the-badge&logo=spdx&logoColor=white" alt="MIT License" /></a>
 </p>
@@ -28,7 +28,7 @@
 
 ## About Laque
 
-Laque is a C++20 UI engine with no external libraries. It renders interfaces directly on the GPU using analytical SDF quads, Dual-Kawase blur, Bezier paths, and custom HLSL/GLSL shaders across five graphics backends.
+Laque is a C++20 UI engine with no external libraries. It renders interfaces directly on the GPU using analytical SDF quads, Dual-Kawase blur, Bezier paths, full SVG rendering, color emoji, and custom HLSL/GLSL/MSL shaders across eight graphics backends.
 
 CSS Flexbox and Grid solvers handle sizing and alignment without per-frame heap allocations. Build custom layouts from core drawing primitives, or include the optional widgets, docking, charts, and text editor under `src/presets/`. The same core drives desktop tools, 3D editors, launchers, and transparent overlays.
 
@@ -79,22 +79,30 @@ int main() {
 
 - **Layout:** CSS Flexbox, CSS Grid, sticky and absolute positioning, scrollbars, and virtualized lists.
 - **Rendering:** analytical SDF quads, squircles, gradients, shadows, Dual-Kawase blur, HDR bloom, and custom HLSL/GLSL shaders.
-- **Text & vectors:** DirectWrite (Windows), zero-dependency TrueType rasterizer (Android/Linux), in-memory fonts, Bezier paths, vector icons, and spring/OKLab animations.
-- **Backends:** `D3D11`, `D3D12`, `D3D9`, `OpenGL`, `OpenGLES` (ES 3.0 + EGL), GPU `Vulkan` (SPIR-V), and headless `Null`.
-- **Platforms & input:** Windows, Linux (X11/GLX/Vulkan), and Android (`ANativeActivity`/GLES3/Vulkan) with multi-touch, pinch delta, momentum scrolling, safe-area insets, and soft-keyboard hooks.
+- **Text & vectors:** DirectWrite with `COLR`/`CPAL` color emoji (Windows), zero-dependency TrueType rasterizer with `.ttc` collections, `COLR`/`CPAL` color emoji, bold/italic slots, lazy Unicode fallback chain, and basic RTL/bidi ordering (Linux/macOS/Android/Web), full zero-dependency SVG parser/renderer/rasterizer (`svg.h`), in-memory fonts, Bezier paths, vector icons, and spring/OKLab animations.
+- **Backends:** `D3D11`, `D3D12`, `D3D9`, `OpenGL` (WGL, GLX, Wayland EGL, `NSOpenGLContext`), `OpenGLES` (ES 3.0 + EGL), GPU `Vulkan` (SPIR-V across Win32, Xlib, Wayland, Android, and Metal/MoltenVK), native `Metal` (macOS MSL), `WebGL2` (Emscripten/WASM), and headless `Null`.
+- **Platforms & input:** Windows, Linux (X11/Wayland with EGL/GLX/Vulkan, system clipboard, and `wl_cursor_theme`), macOS (Cocoa with native Metal/OpenGL/Vulkan), Android (`ANativeActivity`/GLES3/Vulkan), and Web (Emscripten WebAssembly + WebGL2) with multi-touch, pinch delta, momentum scrolling, safe-area insets, and soft-keyboard hooks.
 - **Optional presets (`src/presets/`):** controls, docking, tables, trees, plots, node graph, color picker, dev tools, and a UTF-8 `TextEditor`.
-- **Integration:** embed mode, scoped hotkeys, accessibility tree with JSON dump and action injection, and a versioned shared-library C ABI (`laquec.h` / `laque.dll` / `liblaque.so`).
+- **Integration:** embed mode, scoped hotkeys, accessibility tree with JSON dump, UI audit scoring, semantic action injection, and a versioned shared-library C ABI (`laquec.h` / `laque.dll` / `liblaque.so` / `liblaque.dylib`).
 
 For internals, layout solvers, and widget APIs, see [Architecture](docs/specs/architecture.md) and [Widgets](docs/specs/widgets.md).
 
 ## Integration
 
-No CMake or package manager required. Add `include/` and `src/` to your include paths and compile the `.cpp` files directly with C++20. Compile each `src/` subdirectory into its own object folder (for example, `obj/ui/` and `obj/platform-win32/`) so identically named translation units like `input.cpp` do not overwrite each other:
+No package manager required. Run the build scripts under `build/` (or the optional `build/CMakeLists.txt`) to produce static and shared libraries in `out/`:
+
+- **Windows (MSVC):** `build\build.bat` (supports `lib`, `static`, `dll`, `all`, `--no-presets`, `clean`).
+- **Linux & macOS & WebAssembly:** `./build/build.sh` (supports `static`, `shared`, `all`, `--wasm`, `--no-presets`, `--out <dir>`, `clean`).
+- **CMake (optional):** `cmake -S build -B out/cmake -DLAQUE_BUILD_EXAMPLES=ON` followed by `cmake --build out/cmake --config Release`.
+
+Or compile the `.cpp` files directly with C++20, putting each `src/` subdirectory into its own object folder (for example, `obj/ui/` and `obj/platform-win32/`) so identically named translation units like `input.cpp` do not overwrite each other:
 
 - **Core:** `src/core/`, `src/layout/`, `src/ui/`, `src/text/`, `src/platform/`, `src/render/`, `src/capi/`.
 - **Optional:** add `src/presets/` for ready-made controls, docking, charts, and `TextEditor`.
 - **Windows (MSVC, primary):** compile with `/std:c++20 /permissive- /utf-8 /DUNICODE /D_UNICODE /DNOMINMAX /DWIN32_LEAN_AND_MEAN` and link `d3d11 d3d12 d3d9 opengl32 dxgi d3dcompiler dcomp dwrite dwmapi windowscodecs user32 gdi32 ole32 oleaut32 oleacc imm32 comdlg32 shell32` (`.lib`). Add `/DLAQUE_BUILD_DLL` with `/DLL` to build `laque.dll` for foreign-language bindings.
-- **Linux:** compile `src/platform/linux/x11.cpp`, `src/text/ttf/`, `src/render/gl/linux.cpp`, `src/render/vulkan/`, and `src/platform/null/` with `-std=c++20 -Iinclude -Isrc -ldl` (add `-DLAQUE_BUILD_SHARED -shared -fPIC` for `liblaque.so`).
+- **Linux:** compile `src/platform/linux/` (X11 + Wayland), `src/text/ttf/`, `src/render/gl/linux.cpp`, `src/render/vulkan/`, and `src/platform/null/` with `-std=c++20 -Iinclude -Isrc -ldl -lpthread` (add `-DLAQUE_BUILD_SHARED -shared -fPIC` for `liblaque.so`).
+- **macOS:** compile `src/platform/macos/`, `src/text/ttf/`, `src/render/metal/`, `src/render/gl/macos.cpp`, `src/render/vulkan/`, and `src/platform/null/` with `-std=c++20 -Iinclude -Isrc -framework Cocoa -framework Metal -framework OpenGL -framework QuartzCore -ldl` (add `-DLAQUE_BUILD_SHARED -dynamiclib -fPIC` for `liblaque.dylib`).
+- **Web (Emscripten):** run `./build/build.sh --wasm` to build `out/liblaque.a` targeting `WebGL2` with `src/platform/web/`, `src/render/webgl/`, and `src/text/ttf/` (see `examples/web/index.html`).
 - **Android (NDK):** compile `src/platform/android/activity.cpp`, `src/text/ttf/`, `src/render/gles/`, `src/render/vulkan/`, and `src/platform/null/` with `-std=c++20 -fPIC -DLAQUE_BUILD_SHARED -Iinclude -Isrc` and link `-landroid -lEGL -lGLESv3 -llog -ldl` into `liblaque.so`.
 
 ## Documentation
@@ -112,10 +120,10 @@ No CMake or package manager required. Add `include/` and `src/` to your include 
     <tr><td><a href="docs/specs/widgets.md">Widgets</a></td><td>Optional controls, <code>Object</code> gizmos, <code>DockSpace</code>, inspector, and <code>TextEditor</code></td></tr>
     <tr><td><a href="docs/specs/architecture.md">Architecture</a></td><td>Frame loop, layout solvers, GPU streams, platforms, and backends</td></tr>
     <tr><td><a href="docs/specs/ai.md">AI &amp; Automation</a></td><td>Canonical API surface, JSON accessibility dump, action injection, and shared-library usage</td></tr>
-    <tr><td><a href="docs/version/v0.5.md">Changelog</a></td><td>Release highlights, changes, and fixes for <code>v0.5</code></td></tr>
+    <tr><td><a href="docs/version/v0.6.md">Changelog</a></td><td>Release highlights, changes, and fixes for <code>v0.6</code></td></tr>
   </tbody>
 </table>
 
 ## License
 
-Distributed under the [MIT License](LICENSE).
+Distributed under the [MIT License](LICENSE). See [Contributing](.github/CONTRIBUTING.md) and [Security](.github/SECURITY.md) for guidelines.

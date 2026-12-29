@@ -1,28 +1,8 @@
 #include "ui/internal.h"
-#include <cstdio>
 
 namespace laque {
 
 namespace {
-
-void appendJsonStr(std::string& out, Str s) {
-    out.push_back('"');
-    for (size_t i = 0; i < s.size(); ++i) {
-        unsigned char ch = static_cast<unsigned char>(s[i]);
-        if (ch == '"' || ch == '\\') { out.push_back('\\'); out.push_back(static_cast<char>(ch)); }
-        else if (ch == '\n') out.append("\\n");
-        else if (ch == '\r') out.append("\\r");
-        else if (ch == '\t') out.append("\\t");
-        else if (ch < 32) {
-            char buf[8];
-            std::snprintf(buf, sizeof(buf), "\\u%04x", ch);
-            out.append(buf);
-        } else {
-            out.push_back(static_cast<char>(ch));
-        }
-    }
-    out.push_back('"');
-}
 
 u32 decodeUtf8One(const char*& p, const char* end) {
     unsigned char b0 = static_cast<unsigned char>(*p++);
@@ -129,40 +109,6 @@ void finalizeAccessibility(ContextImpl& ctx) {
     if (ctx.platform) {
         ctx.platform->updateAccessibility({ ctx.a11yPrev.data(), static_cast<u32>(ctx.a11yPrev.size()) });
     }
-}
-
-void Context::dumpA11yJson(std::string& out) const {
-    const ContextImpl& c = *m_impl;
-    out.clear();
-    out.reserve(c.a11yPrev.size() * 140 + 160);
-    char hdr[192];
-    std::snprintf(hdr, sizeof(hdr),
-        "{\"viewport\":[%.1f,%.1f],\"dpi\":%.2f,\"nodes\":%u,\"dupIds\":%u,\"items\":[",
-        c.viewW, c.viewH, c.dpi, c.stats.nodes, c.stats.dupIds);
-    out.append(hdr);
-    for (size_t i = 0; i < c.a11yPrev.size(); ++i) {
-        const A11yNode& n = c.a11yPrev[i];
-        if (i > 0) out.push_back(',');
-        char num[160];
-        std::snprintf(num, sizeof(num),
-            "{\"id\":%llu,\"parent\":%llu,\"role\":",
-            static_cast<unsigned long long>(n.id),
-            static_cast<unsigned long long>(n.parent));
-        out.append(num);
-        appendJsonStr(out, a11yRoleName(n.role));
-        out.append(",\"name\":");
-        appendJsonStr(out, n.name);
-        out.append(",\"value\":");
-        appendJsonStr(out, n.value);
-        std::snprintf(num, sizeof(num),
-            ",\"rect\":[%.1f,%.1f,%.1f,%.1f],\"focused\":%s,\"checked\":%s,\"disabled\":%s}",
-            n.rect.x, n.rect.y, n.rect.w, n.rect.h,
-            n.focused ? "true" : "false",
-            n.checked ? "true" : "false",
-            n.disabled ? "true" : "false");
-        out.append(num);
-    }
-    out.append("]}");
 }
 
 void Context::injectClick(Id id) {

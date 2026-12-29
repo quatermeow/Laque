@@ -38,6 +38,8 @@ public:
 
     void shutdown() override {
         releaseDWriteFaces(m_st);
+        if (m_st.emojiFace) { m_st.emojiFace->Release(); m_st.emojiFace = nullptr; }
+        m_st.emojiAttempted = false;
         if (m_st.fallback) { m_st.fallback->Release(); m_st.fallback = nullptr; }
         if (m_st.factory2) { m_st.factory2->Release(); m_st.factory2 = nullptr; }
         if (m_st.sysFonts) { m_st.sysFonts->Release(); m_st.sysFonts = nullptr; }
@@ -54,6 +56,7 @@ public:
             m_st.dpi = clamped;
             m_st.cache.clear();
             m_st.atlas.reset();
+            m_st.colorAtlas.reset();
         }
     }
 
@@ -188,6 +191,13 @@ public:
     void clearAtlasDirty() override { m_st.atlas.clearDirty(); }
     bool atlasWasReset() const override { return m_st.atlas.wasReset(); }
     void clearAtlasReset() override { m_st.atlas.clearReset(); }
+    const u8* colorAtlasData() const override { return m_st.colorAtlas.data(); }
+    u32 colorAtlasWidth() const override { return m_st.colorAtlas.width(); }
+    u32 colorAtlasHeight() const override { return m_st.colorAtlas.height(); }
+    bool colorAtlasDirty() const override { return m_st.colorAtlas.dirty(); }
+    void clearColorAtlasDirty() override { m_st.colorAtlas.clearDirty(); }
+    bool colorAtlasWasReset() const override { return m_st.colorAtlas.wasReset(); }
+    void clearColorAtlasReset() override { m_st.colorAtlas.clearReset(); }
 
 private:
     DWriteState m_st{};

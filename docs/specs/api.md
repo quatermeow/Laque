@@ -2,14 +2,15 @@
 
 <h1>API Reference</h1>
 
-<p>Public headers, <code>Style</code>, <code>Context</code>, shortcuts, accessibility, persistence, C ABI, and embedding for <strong>Laque v0.5</strong>.</p>
+<p>Public headers, <code>Style</code>, <code>Context</code>, shortcuts, accessibility, persistence, C ABI, and embedding for <strong>Laque v0.6</strong>.</p>
 
 <p>
   <a href="../../README.md">← README</a> &nbsp;·&nbsp;
   <a href="guide.md">Guide</a> &nbsp;·&nbsp;
   <strong>API</strong> &nbsp;·&nbsp;
   <a href="widgets.md">Widgets</a> &nbsp;·&nbsp;
-  <a href="architecture.md">Architecture</a>
+  <a href="architecture.md">Architecture</a> &nbsp;·&nbsp;
+  <a href="ai.md">AI</a>
 </p>
 
 </div>
@@ -140,7 +141,7 @@ All emitters honor `currentClip()`, `currentClipRad()`, `currentOpacity()`, and 
 
 ### Shortcuts, Accessibility, State & OS Helpers
 - **Shortcuts:** `setShortcutScope` / `shortcutScope` / `setTextInputFocused` / `isTextInputFocused` / `consumeKey` / `isKeyConsumed` / `shortcut(...)` / `registerShortcut(...)` / `shortcutTriggered(id)` / `shortcuts()`
-- **Accessibility & AI:** `setA11yEnabled(bool)` / `a11yEnabled()` / `setA11y(...)` / `a11yNodes()` / `findA11yNode(id, out)` / `a11yFocusedNode(out)` / `dumpA11yJson(std::string&)` / `injectClick(Id)` / `injectKey(Key, u8)` / `injectText(Str)` / `setStrictIds(bool)` / `strictIds()`
+- **Accessibility & AI:** `setA11yEnabled(bool)` / `a11yEnabled()` / `setA11y(...)` / `a11yNodes()` / `findA11yNode(id, out)` / `findA11yByName(name, out, role)` / `a11yFocusedNode(out)` / `dumpA11yJson(std::string&)` / `auditUiJson(std::string&)` / `injectClick(Id)` / `injectClickByName(name, role)` / `injectHover(Id)` / `injectMove(x, y)` / `injectScroll(x, y, dy, dx)` / `injectDrag(x0, y0, x1, y1, steps)` / `injectKey(Key, u8)` / `injectText(Str)` / `setStrictIds(bool)` / `strictIds()`
 - **Touch & mobile:** `isTouchActive()` / `pinchDelta()` / `safeAreaInsets()`
 - **State & event ring:** `stateStore()` / `setEventLogEnabled(bool)` / `eventLogEnabled()` / `logEvent(Str)` / `eventLogCount()` / `eventLogItem(u32)` / `clearEventLog()`
 - **OS & window:** `hasClipboardText` / `clipboard` / `setClipboard` / `droppedFiles` / `clearDroppedFiles` / `imeText` / `imeCursor` / `setImeRect` / `openFileDialog` / `saveFileDialog` / `pickFolderDialog` / `openUrl` / `revealPath` / `setWindowTitle` / `setAlwaysOnTop` / `setClickThrough` / `setWindowOpacity` / `setWindowPos` / `windowPos` / `screenSize` / `workArea` / `minimizeWindow` / `toggleMaximizeWindow` / `isWindowMaximized` / `isWindowMinimized` / `isWindowFocused` / `focusWindow` / `setMinWindowSize` / `requestClose` / `hitTestWindow`
@@ -150,11 +151,12 @@ All emitters honor `currentClip()`, `currentClipRad()`, `currentOpacity()`, and 
 - **`shortcuts.h`:** `Shortcut{ key, mods }`, `ShortcutScope` (`Global`, `Window`, `Panel`, `Focused`), `ShortcutMap` (`registerBinding`, `removeBinding`, `find`, `match`, `findConflicts`), `keyName(Key)`, `formatShortcut(Key, u8)`, `parseShortcut(Str)`, `shortcutAllowedDuringText(Key, u8)`. Bare keys are suppressed while text input is focused unless `allowInText` is set or the chord uses `Ctrl`/`Alt`/`Super`/`Escape`/`Enter`/`F1..F12`.
 - **`a11y.h`:** `A11yRole` (`Window`, `Group`, `Button`, `CheckBox`, `Toggle`, `Slider`, `Text`, `TextInput`, `List`, `ListItem`, `Tab`, `Menu`, `MenuItem`, `ComboBox`, `ScrollArea`, `ProgressBar`, `Dialog`), `A11yNode`, `a11yRoleName(A11yRole)`. Opt-in via `setA11yEnabled(true)`, and activated automatically on Windows on `WM_GETOBJECT`.
 - **`state.h`:** `StateStore` supports `setStr`/`getStr`, `setInt`/`getInt`, `setFloat`/`getFloat`, `setBool`/`getBool`, `setRect`/`getRect`, `saveToString`, `loadFromString`, `saveToFile`, `loadFromFile`.
-- **`laquec.h`:** versioned C ABI v2 (`LAQUE_C_ABI_VERSION`, `LAQUE_API`) with `structSize` descriptors, opaque `LqApp`/`LqContext`/`LqHeadless` handles, `LqStr`, `LqEvent`, `LqFrameStats`, headless frame execution, full `LqStyle`, ID scopes, controls (`input`, `combo`, `segmented`, `rangeSlider`, `badge`, `spinner`, `alert`, `chip`), assets, immediate emitters, `lqDumpA11yJson`, and action injection.
+- **`laquec.h`:** versioned C ABI v2 (`LAQUE_C_ABI_VERSION`, `LAQUE_API`) with `structSize` descriptors, opaque `LqApp`/`LqContext`/`LqHeadless` handles, `LqStr`, `LqEvent`, `LqFrameStats`, headless frame execution, full `LqStyle`, ID scopes, controls (`input`, `combo`, `segmented`, `rangeSlider`, `badge`, `spinner`, `alert`, `chip`), assets, immediate emitters, `lqDumpA11yJson`, `lqAuditUiJson`, `lqFindA11yIdByName`, and click/hover/move/scroll/drag/key/text injection.
 
 ## Platform, Multi-Window & Embed
 
-- **Capabilities (`backend.h`):** `PlatformKind` (`Windows`, `Linux`, `MacOS`, `Android`, `Headless`), `Backend` (`Auto`, `D3D11`, `D3D12`, `D3D9`, `OpenGL`, `Vulkan`, `Null`, `OpenGLES`), `currentPlatform()`, `platformName(PlatformKind)`, `isBackendSupported(Backend)`, `backendName(Backend)`.
+- **Capabilities (`backend.h`):** `PlatformKind` (`Windows`, `Linux`, `MacOS`, `Android`, `Web`, `Headless`), `Backend` (`Auto`, `D3D11`, `D3D12`, `D3D9`, `OpenGL`, `Vulkan`, `Null`, `OpenGLES`, `Metal`, `WebGL2`), `currentPlatform()`, `platformName(PlatformKind)`, `isBackendSupported(Backend)`, `backendName(Backend)`.
+- **SVG (`svg.h`):** `parseSvg`, `loadSvgFile`, `rasterizeSvg`, `SvgDoc`, `SvgClipPath`, `Context::emitSvg`, `Context::createSvgTexture`, `Context::loadSvgTexture` supporting `<path>` (`M/L/H/V/C/S/Q/T/A/Z`), `<rect>`, `<circle>`, `<ellipse>`, `<line>`, `<polyline>`, `<polygon>`, `<g>`, `<defs>`, `<style>`, `<use>`, `<clipPath>`, `<linearGradient>`, `<radialGradient>`, `stroke-dasharray`/`stroke-dashoffset`, `transform`, `viewBox`/`preserveAspectRatio`, `nonzero`/`evenodd` fill rules, stroke caps, and CSS color formats.
 - **`AppConfig` (`app.h`):** `title`, `width`, `height`, `minWidth`, `minHeight`, `resizeBorder`, `frameless`, `vsync`, `darkTitlebar`, `resizable`, `overlay`, `alwaysOnTop`, `clickThrough`, `startMaximized`, `backend`.
 - **Multi-window (`app.h`):** `WindowId`, `kMainWindow`, `kNoWindow`, `createWindow(WindowDesc, buildFn)`, `destroyWindow(id)`, `hasWindow(id)`, `windowCount()`, `focusedWindow()`, `windowContext(id)`, `windowPlatform(id)`, `windowRenderer(id)`, `setWindowBuild(id, buildFn)`, `renderWindow(id, [buildFn])`.
 - **Embed (`embed.h`):** `createExternalPlatform`, `feedExternalMessage`, `createD3D11ExternalRenderer`, `createGLExternalRenderer`, `createSystemTextEngine`. Non-Windows targets provide safe null fallbacks.

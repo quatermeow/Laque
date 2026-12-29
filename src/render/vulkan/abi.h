@@ -84,8 +84,10 @@ constexpr i32 kSTypeImageMemBarrier = 45;
 constexpr i32 kSTypeSwapchainCI = 1000001000;
 constexpr i32 kSTypePresentInfo = 1000001001;
 constexpr i32 kSTypeXlibSurfaceCI = 1000004000;
+constexpr i32 kSTypeWaylandSurfaceCI = 1000006000;
 constexpr i32 kSTypeAndroidSurfaceCI = 1000008000;
 constexpr i32 kSTypeWin32SurfaceCI = 1000009000;
+constexpr i32 kSTypeMetalSurfaceCI = 1000217000;
 
 constexpr u32 kQueueGraphicsBit = 1u;
 constexpr u32 kMemDeviceLocal = 1u;
@@ -158,6 +160,14 @@ struct VkWin32SurfaceCreateInfoKHR {
 
 struct VkXlibSurfaceCreateInfoKHR {
     i32 sType; const void* pNext; VkFlags flags; void* dpy; unsigned long window;
+};
+
+struct VkWaylandSurfaceCreateInfoKHR {
+    i32 sType; const void* pNext; VkFlags flags; void* display; void* surface;
+};
+
+struct VkMetalSurfaceCreateInfoEXT {
+    i32 sType; const void* pNext; VkFlags flags; const void* pLayer;
 };
 
 struct VkAndroidSurfaceCreateInfoKHR {

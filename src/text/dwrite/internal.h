@@ -34,6 +34,11 @@ struct DWriteState {
     std::vector<u8> rgbScratch;
     std::vector<u8> alphaScratch;
     GlyphAtlas atlas{ 2048, 2048 };
+    ColorAtlas colorAtlas{ 1024, 1024 };
+    IDWriteFontFace* emojiFace = nullptr;
+    f32 emojiUpem = 2048.0f;
+    bool emojiAttempted = false;
+    std::vector<u8> rgbaScratch;
     FlatMap<GlyphInfo> cache;
     FlatMap<f32> advanceCache;
     FlatMap<f32> kernCache;
@@ -49,6 +54,8 @@ void releaseDWriteFaces(DWriteState& st);
 f32 measureDWriteAdvance(DWriteState& st, u32 cp, TextFamily family, f32 size, Weight weight);
 f32 measureDWriteKerning(DWriteState& st, u32 leftCp, u32 rightCp, TextFamily family, f32 size, Weight weight);
 GlyphInfo rasterizeDWriteGlyph(DWriteState& st, u32 cp, TextFamily family, f32 size, Weight weight, bool italic = false);
+bool tryRasterizeDWriteColorEmoji(DWriteState& st, u32 cp, IDWriteFontFace* face, u16 glyphIdx, f32 advLogical, f32 pxEm, GlyphInfo& out);
+IDWriteFontFace* ensureDWriteEmojiFace(DWriteState& st);
 TextEngine* createDWriteTextEngine();
 
 }

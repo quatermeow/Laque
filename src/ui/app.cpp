@@ -5,70 +5,17 @@
 #include <vector>
 
 #include "render/registry.h"
-#if defined(_WIN32)
-#include "platform/win32/internal.h"
-#include "text/dwrite/internal.h"
-#elif defined(__ANDROID__)
-#include "platform/android/platform.h"
-#include "text/ttf/font.h"
-#elif defined(__linux__)
-#include "platform/linux/platform.h"
-#include "platform/null/platform.h"
-#include "text/ttf/font.h"
-#else
-#include "platform/null/platform.h"
-#include "text/ttf/font.h"
-#endif
 
 namespace laque {
 
+Platform* allocAppPlatform();
+TextEngine* allocAppTextEngine();
+Renderer* allocAppRenderer(Backend b);
+#if defined(__EMSCRIPTEN__)
+void runWebMainLoop(std::function<void()> tick);
+#endif
+
 namespace {
-
-Platform* allocPlatform() {
-#if defined(_WIN32)
-    return createWin32Platform();
-#elif defined(__ANDROID__)
-    return createAndroidPlatform();
-#elif defined(__linux__)
-    return createLinuxPlatform();
-#else
-    return createNullPlatform();
-#endif
-}
-
-TextEngine* allocTextEngine() {
-#if defined(_WIN32)
-    return createDWriteTextEngine();
-#else
-    return createTtfTextEngine();
-#endif
-}
-
-Renderer* allocRenderer(Backend b) {
-#if defined(_WIN32)
-    switch (b) {
-    case Backend::D3D11: return createD3D11Renderer();
-    case Backend::D3D12: return createD3D12Renderer();
-    case Backend::D3D9: return createD3D9Renderer();
-    case Backend::OpenGL: return createGLRenderer();
-    case Backend::Vulkan: return createVulkanRenderer();
-    case Backend::Null: return createNullRenderer();
-    case Backend::OpenGLES:
-    case Backend::Auto: return nullptr;
-    }
-#elif defined(__ANDROID__)
-    if (b == Backend::OpenGLES) return createGLESRenderer();
-    if (b == Backend::Vulkan) return createVulkanRenderer();
-    if (b == Backend::Null) return createNullRenderer();
-#elif defined(__linux__)
-    if (b == Backend::OpenGL) return createLinuxGLRenderer();
-    if (b == Backend::Vulkan) return createVulkanRenderer();
-    if (b == Backend::Null) return createNullRenderer();
-#else
-    if (b == Backend::Null || b == Backend::Auto) return createNullRenderer();
-#endif
-    return nullptr;
-}
 
 struct WindowSlot {
     WindowId id = kNoWindow;
@@ -181,7 +128,7 @@ struct App::Impl {
     bool initSlotRenderer(WindowSlot& slot, Backend pref, bool overlay, Backend& outChosen) {
         Vec2 sz = slot.platform->clientSize();
         auto tryCreate = [&](Backend b) -> bool {
-            Renderer* r = allocRenderer(b);
+            Renderer* r = allocAppRenderer(b);
             if (!r) return false;
             if (!r->init(slot.platform->nativeHandle(), static_cast<u32>(sz.x), static_cast<u32>(sz.y), overlay)) {
                 r->shutdown();
@@ -193,8 +140,12 @@ struct App::Impl {
             return true;
         };
         if (pref == Backend::Auto) {
-#if defined(__ANDROID__)
+#if defined(__EMSCRIPTEN__)
+            const Backend order[] = { Backend::WebGL2, Backend::Null };
+#elif defined(__ANDROID__)
             const Backend order[] = { Backend::OpenGLES, Backend::Vulkan, Backend::Null };
+#elif defined(__APPLE__)
+            const Backend order[] = { Backend::Metal, Backend::OpenGL, Backend::Vulkan, Backend::Null };
 #elif defined(__linux__)
             const Backend order[] = { Backend::OpenGL, Backend::Vulkan, Backend::Null };
 #else
@@ -227,8 +178,8 @@ bool App::init(const AppConfig& config) {
     s.main.dirty = true;
     s.main.resizeBorder = config.resizeBorder;
 
-    s.main.platform = allocPlatform();
-    s.main.text = allocTextEngine();
+    s.main.platform = allocAppPlatform();
+    s.main.text = allocAppTextEngine();
 
     WindowDesc wd{};
     wd.title = config.title;
@@ -286,7 +237,7 @@ WindowId App::createWindow(const WindowDesc& desc, const std::function<void(Cont
     WindowDesc wd = desc;
     wd.primary = false;
 
-    slot->platform = allocPlatform();
+    slot->platform = allocAppPlatform();
     if (!slot->platform->create(wd)) {
         slot->destroyResources();
         delete slot;
@@ -296,7 +247,7 @@ WindowId App::createWindow(const WindowDesc& desc, const std::function<void(Cont
         slot->text = s.main.text;
         slot->ownsText = false;
     } else {
-        slot->text = allocTextEngine();
+        slot->text = allocAppTextEngine();
         slot->ownsText = true;
         if (!slot->text->init(slot->platform->dpiScale())) {
             slot->destroyResources();
@@ -411,6 +362,10 @@ void App::renderFrame(const std::function<void(Context&)>& build) {
 
 void App::run(const std::function<void(Context&)>& build) {
     Impl& s = *m_impl;
+#if defined(__EMSCRIPTEN__)
+    runWebMainLoop([&s, build]() { s.main.pumpAndRender(build); });
+    return;
+#endif
     s.main.pumpAndRender(build);
     while (s.main.platform && !s.main.platform->shouldClose()) {
         bool mainNeed = s.main.dirty || (s.main.ctx && s.main.ctx->needsRedraw());

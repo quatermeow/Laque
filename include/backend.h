@@ -17,6 +17,8 @@ enum class Backend : u8 {
     Vulkan,
     Null,
     OpenGLES,
+    Metal,
+    WebGL2,
 };
 
 enum class PlatformKind : u8 {
@@ -24,6 +26,7 @@ enum class PlatformKind : u8 {
     Linux,
     MacOS,
     Android,
+    Web,
     Headless,
 };
 
@@ -37,6 +40,8 @@ inline Str backendName(Backend b) {
     case Backend::Vulkan: return "Vulkan";
     case Backend::Null: return "Null";
     case Backend::OpenGLES: return "OpenGLES";
+    case Backend::Metal: return "Metal";
+    case Backend::WebGL2: return "WebGL2";
     }
     return "Unknown";
 }
@@ -47,6 +52,7 @@ inline Str platformName(PlatformKind p) {
     case PlatformKind::Linux: return "Linux";
     case PlatformKind::MacOS: return "macOS";
     case PlatformKind::Android: return "Android";
+    case PlatformKind::Web: return "Web";
     case PlatformKind::Headless: return "Headless";
     }
     return "Unknown";
@@ -55,6 +61,8 @@ inline Str platformName(PlatformKind p) {
 inline constexpr PlatformKind currentPlatform() {
 #if defined(_WIN32)
     return PlatformKind::Windows;
+#elif defined(__EMSCRIPTEN__)
+    return PlatformKind::Web;
 #elif defined(__ANDROID__)
     return PlatformKind::Android;
 #elif defined(__APPLE__)
@@ -71,12 +79,14 @@ inline constexpr bool isBackendSupported(Backend b) {
 #if defined(_WIN32)
     return b == Backend::D3D11 || b == Backend::D3D12 || b == Backend::D3D9 ||
            b == Backend::OpenGL || b == Backend::Vulkan;
+#elif defined(__EMSCRIPTEN__)
+    return b == Backend::WebGL2;
 #elif defined(__ANDROID__)
     return b == Backend::OpenGLES || b == Backend::Vulkan;
 #elif defined(__linux__)
     return b == Backend::OpenGL || b == Backend::OpenGLES || b == Backend::Vulkan;
 #elif defined(__APPLE__)
-    return b == Backend::OpenGL;
+    return b == Backend::Metal || b == Backend::OpenGL || b == Backend::Vulkan;
 #else
     return false;
 #endif
@@ -171,6 +181,7 @@ struct GlyphInfo {
     f32 u1 = 0.0f;
     f32 v1 = 0.0f;
     bool valid = false;
+    bool isColor = false;
 };
 
 struct TextMetrics {
@@ -219,6 +230,13 @@ public:
     virtual void clearAtlasDirty() = 0;
     virtual bool atlasWasReset() const = 0;
     virtual void clearAtlasReset() = 0;
+    virtual const u8* colorAtlasData() const { return nullptr; }
+    virtual u32 colorAtlasWidth() const { return 0; }
+    virtual u32 colorAtlasHeight() const { return 0; }
+    virtual bool colorAtlasDirty() const { return false; }
+    virtual void clearColorAtlasDirty() {}
+    virtual bool colorAtlasWasReset() const { return false; }
+    virtual void clearColorAtlasReset() {}
 };
 
 class Renderer {

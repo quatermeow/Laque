@@ -41,7 +41,7 @@ u32 Font::findTable(u32 tag, u32& outLen) const {
     const u8* p = m_data.data();
     size_t sz = m_data.size();
     for (u16 i = 0; i < m_numTables; ++i) {
-        size_t off = 12u + static_cast<size_t>(i) * 16u;
+        size_t off = static_cast<size_t>(m_dirOffset) + 12u + static_cast<size_t>(i) * 16u;
         if (off + 16 > sz) break;
         if (rdU32(p, off, sz) == tag) {
             u32 toff = rdU32(p, off + 8, sz);
@@ -57,19 +57,38 @@ u32 Font::findTable(u32 tag, u32& outLen) const {
     return 0;
 }
 
-bool Font::load(Span<const u8> bytes) {
+u32 Font::collectionFaceCount(Span<const u8> bytes) {
+    if (!bytes.ptr || bytes.count < 16) return 0;
+    u32 tag = rdU32(bytes.ptr, 0, bytes.count);
+    if (tag == makeTag('t', 't', 'c', 'f')) return rdU32(bytes.ptr, 8, bytes.count);
+    if (tag == 0x00010000u || tag == makeTag('t', 'r', 'u', 'e') || tag == makeTag('t', 'y', 'p', '1')) return 1;
+    return 0;
+}
+
+bool Font::load(Span<const u8> bytes, u32 faceIndex) {
     m_valid = false;
     m_data.clear();
+    m_dirOffset = 0;
     if (!bytes.ptr || bytes.count < 64) return false;
     m_data.assign(bytes.ptr, bytes.ptr + bytes.count);
     const u8* p = m_data.data();
     size_t sz = m_data.size();
 
-    u32 sfnt = rdU32(p, 0, sz);
+    u32 topTag = rdU32(p, 0, sz);
+    if (topTag == makeTag('t', 't', 'c', 'f')) {
+        u32 numFonts = rdU32(p, 8, sz);
+        if (numFonts == 0 || faceIndex >= numFonts) return false;
+        size_t offPos = 12u + static_cast<size_t>(faceIndex) * 4u;
+        if (offPos + 4 > sz) return false;
+        m_dirOffset = rdU32(p, offPos, sz);
+        if (static_cast<size_t>(m_dirOffset) + 12u > sz) return false;
+    }
+
+    u32 sfnt = rdU32(p, m_dirOffset, sz);
     if (sfnt != 0x00010000u && sfnt != makeTag('t', 'r', 'u', 'e') && sfnt != makeTag('t', 'y', 'p', '1')) {
         return false;
     }
-    m_numTables = rdU16(p, 4, sz);
+    m_numTables = rdU16(p, static_cast<size_t>(m_dirOffset) + 4u, sz);
 
     u32 headLen = 0, hheaLen = 0, maxpLen = 0, locaLen = 0, hmtxLen = 0, os2Len = 0;
     u32 headOff = findTable(makeTag('h', 'e', 'a', 'd'), headLen);

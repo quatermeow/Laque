@@ -1,0 +1,53 @@
+name: Bug report
+description: Report a crash, layout issue, rendering glitch, or platform bug
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened
+      description: Clear description of the bug and expected behavior.
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: OS / Platform
+      options:
+        - Windows
+        - Linux (Wayland)
+        - Linux (X11)
+        - macOS
+        - Android
+        - Headless / Null
+    validations:
+      required: true
+  - type: dropdown
+    id: backend
+    attributes:
+      label: Graphics backend
+      options:
+        - Auto
+        - D3D11
+        - D3D12
+        - D3D9
+        - OpenGL
+        - OpenGLES
+        - Vulkan
+        - Null
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Laque version / commit
+      placeholder: v0.6
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Reproduction
+      description: Minimal code, steps, or screenshot showing the issue.
+    validations:
+      required: true

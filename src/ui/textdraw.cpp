@@ -1,9 +1,35 @@
 #include "ui/internal.h"
 #include "core/str.h"
+#if !defined(_WIN32)
+#include "text/ttf/fallback.h"
+#endif
 #include <cmath>
 #include <cstring>
+#include <vector>
 
 namespace laque {
+
+void syncColorEmojiAtlas(ContextImpl& ctx) {
+    if (!ctx.text || !ctx.renderer) return;
+    const u8* data = ctx.text->colorAtlasData();
+    u32 w = ctx.text->colorAtlasWidth();
+    u32 h = ctx.text->colorAtlasHeight();
+    if (!data || w == 0 || h == 0) return;
+    if (ctx.colorEmojiTex == kNoTexture || ctx.colorEmojiW != w || ctx.colorEmojiH != h) {
+        if (ctx.colorEmojiTex != kNoTexture) ctx.renderer->destroyTexture(ctx.colorEmojiTex);
+        ctx.colorEmojiTex = ctx.renderer->createTextureRgba(w, h, data);
+        ctx.colorEmojiW = w;
+        ctx.colorEmojiH = h;
+        ctx.text->clearColorAtlasDirty();
+        ctx.text->clearColorAtlasReset();
+        return;
+    }
+    if (ctx.text->colorAtlasDirty() || ctx.text->colorAtlasWasReset()) {
+        ctx.renderer->updateTextureRgba(ctx.colorEmojiTex, w, h, data);
+        ctx.text->clearColorAtlasDirty();
+        ctx.text->clearColorAtlasReset();
+    }
+}
 
 void emitStyledTextSpans(ContextImpl& ctx, Span<const TextSpan> spans, Vec2 pos, const TextStyle& style, Rect clip, Vec4 clipRad, u8 layer) {
     if (!ctx.text || spans.count == 0) return;
@@ -36,11 +62,105 @@ void emitStyledTextSpans(ContextImpl& ctx, Span<const TextSpan> spans, Vec2 pos,
     };
 
     u32 prevCp = 0;
+    auto drawCp = [&](u32 cp, u32 col, Weight wt) {
+        if (prevCp != 0) {
+            cx += ctx.text->kerningPair(prevCp, cp, style.family, style.size, wt);
+        }
+        if (cx > clipRight && !style.underline && !style.strikethrough) {
+            prevCp = cp;
+            return;
+        }
+        GlyphInfo g = ctx.text->glyphStyled(cp, style.family, style.size, wt, style.italic);
+        if (g.valid && g.w > 0.0f && g.h > 0.0f) {
+            f32 gx = snapPx(cx + g.bearingX);
+            f32 gy = snapPx(cy + asc - g.bearingY);
+            if (gx + g.w >= clip.x && gx <= clip.right()) {
+                if (g.isColor) {
+                    syncColorEmojiAtlas(ctx);
+                    if (ctx.colorEmojiTex != kNoTexture) {
+                        QuadInst q{};
+                        q.x = gx; q.y = gy; q.w = g.w; q.h = g.h;
+                        q.u0 = g.u0; q.v0 = g.v0; q.u1 = g.u1; q.v1 = g.v1;
+                        q.clipX = clip.x; q.clipY = clip.y; q.clipW = clip.w; q.clipH = clip.h;
+                        q.clipRadTL = clipRad.x; q.clipRadTR = clipRad.y; q.clipRadBR = clipRad.z; q.clipRadBL = clipRad.w;
+                        q.bg0 = Color::white().pack(); q.bg1 = q.bg0;
+                        q.opacity = static_cast<f32>((col >> 24) & 0xFFu) / 255.0f;
+                        q.kind = QuadImage;
+                        q.texId = ctx.colorEmojiTex;
+                        emitQuadRaw(ctx, q, layer);
+                    }
+                    cx += g.advance + style.tracking;
+                    prevCp = cp;
+                    return;
+                }
+                if (style.shadowColor.visible()) {
+                    GlyphInst sg{};
+                    sg.x = gx + style.shadowOx;
+                    sg.y = gy + style.shadowOy;
+                    sg.w = g.w; sg.h = g.h;
+                    sg.u0 = g.u0; sg.v0 = g.v0; sg.u1 = g.u1; sg.v1 = g.v1;
+                    sg.clipX = clip.x; sg.clipY = clip.y; sg.clipW = clip.w; sg.clipH = clip.h;
+                    sg.clipRadTL = clipRad.x; sg.clipRadTR = clipRad.y; sg.clipRadBR = clipRad.z; sg.clipRadBL = clipRad.w;
+                    sg.color = style.shadowColor.pack(); sg.gammaBoost = boost; sg.emissive = 0.0f;
+                    emitGlyphRaw(ctx, sg, layer);
+                }
+                GlyphInst gi{};
+                gi.x = gx;
+                gi.y = gy;
+                gi.w = g.w; gi.h = g.h;
+                gi.u0 = g.u0; gi.v0 = g.v0; gi.u1 = g.u1; gi.v1 = g.v1;
+                gi.clipX = clip.x; gi.clipY = clip.y; gi.clipW = clip.w; gi.clipH = clip.h;
+                gi.clipRadTL = clipRad.x; gi.clipRadTR = clipRad.y; gi.clipRadBR = clipRad.z; gi.clipRadBL = clipRad.w;
+                gi.color = col; gi.gammaBoost = boost; gi.emissive = style.emissive;
+                emitGlyphRaw(ctx, gi, layer);
+            }
+        }
+        cx += g.advance + style.tracking;
+        prevCp = cp;
+    };
+
     for (u32 si = 0; si < spans.count; ++si) {
         const TextSpan& sp = spans[si];
         u32 col = sp.color.pack();
         Weight wt = sp.weight != Weight::Regular ? sp.weight : style.weight;
         f32 segStart = cx;
+#if !defined(_WIN32)
+        if (ttf::hasRtlText(sp.text)) {
+            std::vector<u32> lineCps;
+            std::vector<u32> visCps;
+            auto emitRtlLine = [&]() {
+                if (lineCps.empty()) return;
+                if (cy >= clipTop && cy <= clipBot) {
+                    ttf::reorderBidiLine(lineCps.data(), static_cast<u32>(lineCps.size()), visCps);
+                    for (u32 rcp : visCps) {
+                        if (rcp == '\t') {
+                            cx += ctx.text->glyphAdvanceOnly(' ', style.family, style.size, wt) * 4.0f;
+                            prevCp = 0;
+                        } else {
+                            drawCp(rcp, col, wt);
+                        }
+                    }
+                }
+                lineCps.clear();
+            };
+            size_t ri = 0;
+            while (ri < sp.text.size()) {
+                u32 cp = utf8Decode(sp.text, ri);
+                if (cp == '\r') continue;
+                if (cp == '\n') {
+                    emitRtlLine();
+                    flushDeco(segStart, cx, cy, col);
+                    cx = startX; segStart = startX; cy += lineH;
+                    prevCp = 0;
+                    continue;
+                }
+                lineCps.push_back(cp);
+            }
+            emitRtlLine();
+            flushDeco(segStart, cx, cy, col);
+            continue;
+        }
+#endif
         size_t i = 0;
         while (i < sp.text.size()) {
             u32 cp = utf8Decode(sp.text, i);
@@ -60,42 +180,7 @@ void emitStyledTextSpans(ContextImpl& ctx, Span<const TextSpan> spans, Vec2 pos,
                 prevCp = 0;
                 continue;
             }
-            if (prevCp != 0) {
-                cx += ctx.text->kerningPair(prevCp, cp, style.family, style.size, wt);
-            }
-            if (cx > clipRight && !style.underline && !style.strikethrough) {
-                prevCp = cp;
-                continue;
-            }
-            GlyphInfo g = ctx.text->glyphStyled(cp, style.family, style.size, wt, style.italic);
-            if (g.valid && g.w > 0.0f && g.h > 0.0f) {
-                f32 gx = snapPx(cx + g.bearingX);
-                f32 gy = snapPx(cy + asc - g.bearingY);
-                if (gx + g.w >= clip.x && gx <= clip.right()) {
-                    if (style.shadowColor.visible()) {
-                        GlyphInst sg{};
-                        sg.x = gx + style.shadowOx;
-                        sg.y = gy + style.shadowOy;
-                        sg.w = g.w; sg.h = g.h;
-                        sg.u0 = g.u0; sg.v0 = g.v0; sg.u1 = g.u1; sg.v1 = g.v1;
-                        sg.clipX = clip.x; sg.clipY = clip.y; sg.clipW = clip.w; sg.clipH = clip.h;
-                        sg.clipRadTL = clipRad.x; sg.clipRadTR = clipRad.y; sg.clipRadBR = clipRad.z; sg.clipRadBL = clipRad.w;
-                        sg.color = style.shadowColor.pack(); sg.gammaBoost = boost; sg.emissive = 0.0f;
-                        emitGlyphRaw(ctx, sg, layer);
-                    }
-                    GlyphInst gi{};
-                    gi.x = gx;
-                    gi.y = gy;
-                    gi.w = g.w; gi.h = g.h;
-                    gi.u0 = g.u0; gi.v0 = g.v0; gi.u1 = g.u1; gi.v1 = g.v1;
-                    gi.clipX = clip.x; gi.clipY = clip.y; gi.clipW = clip.w; gi.clipH = clip.h;
-                    gi.clipRadTL = clipRad.x; gi.clipRadTR = clipRad.y; gi.clipRadBR = clipRad.z; gi.clipRadBL = clipRad.w;
-                    gi.color = col; gi.gammaBoost = boost; gi.emissive = style.emissive;
-                    emitGlyphRaw(ctx, gi, layer);
-                }
-            }
-            cx += g.advance + style.tracking;
-            prevCp = cp;
+            drawCp(cp, col, wt);
         }
         flushDeco(segStart, cx, cy, col);
     }

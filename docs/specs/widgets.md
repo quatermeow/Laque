@@ -2,14 +2,15 @@
 
 <h1>Widgets &amp; Tools</h1>
 
-<p>Optional controls, <code>Object</code> gizmos, docking, plots, 3D helpers, developer tools, and <code>TextEditor</code> for <strong>Laque v0.5</strong>.</p>
+<p>Optional controls, <code>Object</code> gizmos, docking, plots, 3D helpers, developer tools, and <code>TextEditor</code> for <strong>Laque v0.6</strong>.</p>
 
 <p>
   <a href="../../README.md">← README</a> &nbsp;·&nbsp;
   <a href="guide.md">Guide</a> &nbsp;·&nbsp;
   <a href="api.md">API</a> &nbsp;·&nbsp;
   <strong>Widgets</strong> &nbsp;·&nbsp;
-  <a href="architecture.md">Architecture</a>
+  <a href="architecture.md">Architecture</a> &nbsp;·&nbsp;
+  <a href="ai.md">AI</a>
 </p>
 
 </div>
@@ -83,7 +84,7 @@ Movable, resizable, collapsible floating panels with optional blur and glow:
 
 ## Shader Pack (`fx.h`) & Text Editor (`textedit.h`)
 
-- **`ShaderPack` (`fx.h`):** runs across `D3D11`, `D3D12`, `D3D9`, `OpenGL`, and `Vulkan` with `Aurora`, `Hologram`, `DotGrid`, `CyberGrid`, `Plasma`, `Spinner`, and `LensGlass`. Custom HLSL pixel shaders receive `gScene`, `gBlur`, `gImage`, and `gLinear`.
+- **`ShaderPack` (`fx.h`):** runs across `D3D11`, `D3D12`, `D3D9`, `OpenGL` (Windows/Linux), and `Vulkan` with `Aurora`, `Hologram`, `DotGrid`, `CyberGrid`, `Plasma`, `Spinner`, and `LensGlass`. Custom HLSL pixel shaders receive `gScene`, `gBlur`, `gImage`, and `gLinear`. (`OpenGLES` and macOS `OpenGL` currently expose the core SDF quad, glyph, and triangle pipelines.)
 - **`TextEditor` (`textedit.h`):** `TextBuffer`, `EditorState`, `SyntaxSpan`, `SyntaxFn`, `EditorStyle`, `editor` with UTF-8 editing, selection, coalesced undo/redo, minimap, syntax spans, and native IME preedit.
 
 ---

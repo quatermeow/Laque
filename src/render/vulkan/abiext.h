@@ -185,6 +185,8 @@ using PfnDeviceWaitIdle = VkResult(*)(VkDevice);
 using PfnCreateWin32Surface = VkResult(*)(VkInstance, const VkWin32SurfaceCreateInfoKHR*, const void*, VkSurfaceKHR*);
 #endif
 using PfnCreateXlibSurface = VkResult(*)(VkInstance, const VkXlibSurfaceCreateInfoKHR*, const void*, VkSurfaceKHR*);
+using PfnCreateWaylandSurface = VkResult(*)(VkInstance, const VkWaylandSurfaceCreateInfoKHR*, const void*, VkSurfaceKHR*);
+using PfnCreateMetalSurface = VkResult(*)(VkInstance, const VkMetalSurfaceCreateInfoEXT*, const void*, VkSurfaceKHR*);
 using PfnCreateAndroidSurface = VkResult(*)(VkInstance, const VkAndroidSurfaceCreateInfoKHR*, const void*, VkSurfaceKHR*);
 using PfnDestroySurface = void(*)(VkInstance, VkSurfaceKHR, const void*);
 using PfnGetSurfSupport = VkResult(*)(VkPhysicalDevice, u32, VkSurfaceKHR, VkBool32*);

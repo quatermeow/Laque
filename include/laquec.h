@@ -252,7 +252,14 @@ LAQUE_API LqPad lqSafeAreaInsets(const LqContext* ui);
 
 LAQUE_API void lqSetA11yEnabled(LqContext* ui, int32_t enabled);
 LAQUE_API size_t lqDumpA11yJson(const LqContext* ui, char* outBuf, size_t outCap);
+LAQUE_API size_t lqAuditUiJson(const LqContext* ui, char* outBuf, size_t outCap);
+LAQUE_API uint64_t lqFindA11yIdByName(const LqContext* ui, const char* name, uint8_t role);
 LAQUE_API void lqInjectClick(LqContext* ui, uint64_t id);
+LAQUE_API int32_t lqInjectClickByName(LqContext* ui, const char* name, uint8_t role);
+LAQUE_API void lqInjectHover(LqContext* ui, uint64_t id);
+LAQUE_API void lqInjectMove(LqContext* ui, float x, float y);
+LAQUE_API void lqInjectScroll(LqContext* ui, float x, float y, float dy, float dx);
+LAQUE_API void lqInjectDrag(LqContext* ui, float x0, float y0, float x1, float y1, int32_t steps);
 LAQUE_API void lqInjectKey(LqContext* ui, uint16_t key, uint8_t mods);
 LAQUE_API void lqInjectText(LqContext* ui, const char* utf8);
 LAQUE_API void lqSetStrictIds(LqContext* ui, int32_t enabled);

@@ -62,7 +62,7 @@ bool calendar(Context& ui, Str key, DateValue& date, f32 width) {
                 Id did = hashInt(hashCombine(base, hashId("d")), static_cast<u64>(day));
                 bool sel = (date.day == day);
                 f32 hv = ui.hoverAnim(did);
-                char num[8];
+                char num[16];
                 std::snprintf(num, sizeof(num), "%d", day);
                 Response r = ui.row(did, Style{}.height(26.0f).center().round(5.0f)
                     .fill(sel ? t.accent : t.hoverBg.withAlpha(hv)).clickable(), [&] {

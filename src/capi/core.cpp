@@ -150,7 +150,7 @@ int32_t lqAppInit(LqApp* app, const LqAppConfig* config) {
         cfg.alwaysOnTop = config->alwaysOnTop != 0;
         cfg.clickThrough = config->clickThrough != 0;
         cfg.startMaximized = config->startMaximized != 0;
-        cfg.backend = static_cast<laque::Backend>(config->backend <= 7 ? config->backend : 0);
+        cfg.backend = static_cast<laque::Backend>(config->backend <= 9 ? config->backend : 0);
     }
     return reinterpret_cast<laque::App*>(app)->init(cfg) ? 1 : 0;
 }
@@ -244,8 +244,8 @@ void lqPushEvent(LqContext* ui, const LqEvent* ev) {
 }
 
 const char* lqPlatformName(void) { return laque::platformName(laque::currentPlatform()).data(); }
-const char* lqBackendName(uint8_t backend) { return laque::backendName(static_cast<laque::Backend>(backend <= 7 ? backend : 0)).data(); }
-int32_t lqIsBackendSupported(uint8_t backend) { return laque::isBackendSupported(static_cast<laque::Backend>(backend <= 7 ? backend : 0)) ? 1 : 0; }
+const char* lqBackendName(uint8_t backend) { return laque::backendName(static_cast<laque::Backend>(backend <= 9 ? backend : 0)).data(); }
+int32_t lqIsBackendSupported(uint8_t backend) { return laque::isBackendSupported(static_cast<laque::Backend>(backend <= 9 ? backend : 0)) ? 1 : 0; }
 int32_t lqNeedsRedraw(const LqContext* ui) { return ui && reinterpret_cast<const laque::Context*>(ui)->needsRedraw() ? 1 : 0; }
 void lqViewport(const LqContext* ui, float* outW, float* outH) {
     if (!ui) return;
@@ -304,8 +304,42 @@ size_t lqDumpA11yJson(const LqContext* ui, char* outBuf, size_t outCap) {
     }
     return json.size();
 }
+size_t lqAuditUiJson(const LqContext* ui, char* outBuf, size_t outCap) {
+    if (!ui) return 0;
+    std::string json;
+    reinterpret_cast<const laque::Context*>(ui)->auditUiJson(json);
+    if (outBuf && outCap > 0) {
+        size_t n = json.size() < outCap - 1 ? json.size() : outCap - 1;
+        std::memcpy(outBuf, json.data(), n);
+        outBuf[n] = '\0';
+    }
+    return json.size();
+}
+uint64_t lqFindA11yIdByName(const LqContext* ui, const char* name, uint8_t role) {
+    if (!ui || !name) return 0;
+    laque::A11yNode n{};
+    auto r = static_cast<laque::A11yRole>(role <= 17 ? role : 0);
+    return reinterpret_cast<const laque::Context*>(ui)->findA11yByName(cstr(name), n, r) ? n.id : 0;
+}
 void lqInjectClick(LqContext* ui, uint64_t id) {
     if (ui) reinterpret_cast<laque::Context*>(ui)->injectClick(id);
+}
+int32_t lqInjectClickByName(LqContext* ui, const char* name, uint8_t role) {
+    if (!ui || !name) return 0;
+    auto r = static_cast<laque::A11yRole>(role <= 17 ? role : 0);
+    return reinterpret_cast<laque::Context*>(ui)->injectClickByName(cstr(name), r) ? 1 : 0;
+}
+void lqInjectHover(LqContext* ui, uint64_t id) {
+    if (ui) reinterpret_cast<laque::Context*>(ui)->injectHover(id);
+}
+void lqInjectMove(LqContext* ui, float x, float y) {
+    if (ui) reinterpret_cast<laque::Context*>(ui)->injectMove(x, y);
+}
+void lqInjectScroll(LqContext* ui, float x, float y, float dy, float dx) {
+    if (ui) reinterpret_cast<laque::Context*>(ui)->injectScroll(x, y, dy, dx);
+}
+void lqInjectDrag(LqContext* ui, float x0, float y0, float x1, float y1, int32_t steps) {
+    if (ui) reinterpret_cast<laque::Context*>(ui)->injectDrag(x0, y0, x1, y1, steps);
 }
 void lqInjectKey(LqContext* ui, uint16_t key, uint8_t mods) {
     if (ui) reinterpret_cast<laque::Context*>(ui)->injectKey(static_cast<laque::Key>(key), mods);

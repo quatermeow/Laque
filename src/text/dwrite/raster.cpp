@@ -303,6 +303,11 @@ GlyphInfo rasterizeDWriteGlyph(DWriteState& st, u32 cp, TextFamily family, f32 s
         return info;
     }
 
+    if (tryRasterizeDWriteColorEmoji(st, cp, useFace, glyphIdx, info.advance, pxEm, info)) {
+        if (tempFace) tempFace->Release();
+        return info;
+    }
+
     FLOAT advPx = static_cast<FLOAT>(gm.advanceWidth) * (pxEm / useUpem);
     DWRITE_GLYPH_OFFSET off{ 0.0f, 0.0f };
     DWRITE_GLYPH_RUN run{};

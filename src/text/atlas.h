@@ -52,4 +52,31 @@ private:
     std::vector<u8> m_pixels;
 };
 
+class ColorAtlas {
+public:
+    ColorAtlas(u32 width = 1024, u32 height = 1024);
+
+    void reset();
+    AtlasRect alloc(u32 w, u32 h);
+    void write(u32 x, u32 y, u32 w, u32 h, const u8* rgba, u32 srcStrideBytes);
+
+    const u8* data() const { return m_pixels.data(); }
+    u32 width() const { return m_width; }
+    u32 height() const { return m_height; }
+    bool dirty() const { return m_dirty; }
+    void clearDirty() { m_dirty = false; }
+    bool wasReset() const { return m_wasReset; }
+    void clearReset() { m_wasReset = false; }
+
+private:
+    u32 m_width = 0;
+    u32 m_height = 0;
+    u32 m_penX = 1;
+    u32 m_penY = 1;
+    u32 m_rowH = 0;
+    bool m_dirty = false;
+    bool m_wasReset = false;
+    std::vector<u8> m_pixels;
+};
+
 }

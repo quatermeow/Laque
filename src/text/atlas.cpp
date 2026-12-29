@@ -71,4 +71,41 @@ void GlyphAtlas::write(u32 x, u32 y, u32 w, u32 h, const u8* src, u32 srcStride)
     }
 }
 
+ColorAtlas::ColorAtlas(u32 width, u32 height)
+    : m_width(width), m_height(height), m_pixels(static_cast<size_t>(width) * height * 4u, 0) {}
+
+void ColorAtlas::reset() {
+    std::memset(m_pixels.data(), 0, m_pixels.size());
+    m_penX = 1;
+    m_penY = 1;
+    m_rowH = 0;
+    m_dirty = true;
+    m_wasReset = true;
+}
+
+AtlasRect ColorAtlas::alloc(u32 w, u32 h) {
+    if (w == 0 || h == 0) return { 0, 0, 0, 0, true };
+    if (w + 2 > m_width || h + 2 > m_height) return {};
+    if (m_penX + w + 1 > m_width) {
+        m_penX = 1;
+        m_penY += m_rowH + 1;
+        m_rowH = 0;
+    }
+    if (m_penY + h + 1 > m_height) return {};
+    AtlasRect r{ m_penX, m_penY, w, h, true };
+    m_penX += w + 1;
+    if (h > m_rowH) m_rowH = h;
+    return r;
+}
+
+void ColorAtlas::write(u32 x, u32 y, u32 w, u32 h, const u8* rgba, u32 srcStrideBytes) {
+    if (!rgba || x + w > m_width || y + h > m_height) return;
+    size_t dstStride = static_cast<size_t>(m_width) * 4u;
+    for (u32 row = 0; row < h; ++row) {
+        u8* dst = m_pixels.data() + static_cast<size_t>(y + row) * dstStride + static_cast<size_t>(x) * 4u;
+        std::memcpy(dst, rgba + static_cast<size_t>(row) * srcStrideBytes, static_cast<size_t>(w) * 4u);
+    }
+    m_dirty = true;
+}
+
 }

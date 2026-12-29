@@ -14,6 +14,10 @@ Context::Context(Platform& platform, Renderer& renderer, TextEngine& text)
 
 Context::~Context() {
     if (m_impl) {
+        if (m_impl->renderer && m_impl->colorEmojiTex != kNoTexture) {
+            m_impl->renderer->destroyTexture(m_impl->colorEmojiTex);
+            m_impl->colorEmojiTex = kNoTexture;
+        }
         m_impl->tree.release();
         delete m_impl;
         m_impl = nullptr;
@@ -161,6 +165,7 @@ void Context::endFrame() {
     if (c.layerStack.size() > 1) { logEvent("Stack warning: unclosed beginNode"); c.layerStack.resize(1); }
     finalizeAccessibility(c);
     finalizeDragDrop(c);
+    syncColorEmojiAtlas(c);
     c.flushBuckets();
 
     c.drawList.width = c.viewW;
