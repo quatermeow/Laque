@@ -10,10 +10,19 @@ void emitIconGeometryXform(ContextImpl& ctx, Icon icon, Rect r, Color color, Rec
     if (icon == Icon::None || !color.visible() || r.empty()) return;
     if (intersectRect(r.outset(r.w), clip).empty()) return;
     f32 side = r.w < r.h ? r.w : r.h;
+    f32 effStroke = strokeMul > 0.1f ? strokeMul : 1.0f;
+    if (std::fabs(effStroke - 1.0f) < 0.01f && side <= 64.0f &&
+        tryEmitIconFromAtlas(ctx, icon, r, color, clip, clipRad, rotDeg, scale, emissive, layer)) {
+        return;
+    }
     Rect sq = { r.x + (r.w - side) * 0.5f, r.y + (r.h - side) * 0.5f, side, side };
     f32 rad = rotDeg * 0.0174532925f;
     IconPen p{ ctx, sq, clip, clipRad, layer, color, color.pack(), color.withAlpha(0.0f).pack(), side / 24.0f,
-        std::cos(rad), std::sin(rad), scale.x, scale.y, strokeMul > 0.1f ? strokeMul : 1.0f, emissive };
+        std::cos(rad), std::sin(rad), scale.x, scale.y, effStroke, emissive, nullptr, 0, 0, 0 };
+    emitIconShapes(p, icon);
+}
+
+void emitIconShapes(const IconPen& p, Icon icon) {
     if (emitExtraIcon(p, icon)) return;
 
     switch (icon) {

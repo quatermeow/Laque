@@ -1,4 +1,5 @@
 #include "text/dwrite/internal.h"
+#include "text/unicode.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -7,11 +8,6 @@
 namespace laque {
 
 namespace {
-
-bool isEmojiCandidate(u32 cp) {
-    return (cp >= 0x203Cu && cp <= 0x3299u) ||
-           (cp >= 0x1F000u && cp <= 0x1FAFFu);
-}
 
 struct EmojiLayer {
     IDWriteGlyphRunAnalysis* analysis = nullptr;
@@ -47,38 +43,48 @@ IDWriteFontFace* ensureDWriteEmojiFace(DWriteState& st) {
 }
 
 bool tryRasterizeDWriteColorEmoji(DWriteState& st, u32 cp, IDWriteFontFace* face, u16 glyphIdx, f32 advLogical, f32 pxEm, GlyphInfo& out) {
-    if (!isEmojiCandidate(cp) || !st.factory || !st.factory2) return false;
-    if (IDWriteFontFace* ef = ensureDWriteEmojiFace(st)) {
-        UINT32 ucp = cp;
-        UINT16 eg = 0;
-        if (SUCCEEDED(ef->GetGlyphIndices(&ucp, 1, &eg)) && eg != 0) {
-            face = ef;
-            glyphIdx = eg;
-            DWRITE_GLYPH_METRICS gm{};
-            if (SUCCEEDED(ef->GetDesignGlyphMetrics(&eg, 1, &gm, FALSE))) {
-                advLogical = static_cast<f32>(gm.advanceWidth) * (pxEm / (st.dpi * st.emojiUpem));
+    if (!st.factory || !st.factory2) return false;
+    bool isEmoji = isEmojiCandidate(cp);
+    if (!isEmoji && (!face || glyphIdx == 0)) return false;
+
+    auto tryTranslate = [&](IDWriteFontFace* useFace, u16 useGid, f32 useAdv, IDWriteColorGlyphRunEnumerator*& outEnum) -> bool {
+        outEnum = nullptr;
+        if (!useFace || useGid == 0) return false;
+        FLOAT advPx = static_cast<FLOAT>(useAdv * st.dpi);
+        DWRITE_GLYPH_OFFSET off{ 0.0f, 0.0f };
+        DWRITE_GLYPH_RUN run{};
+        run.fontFace = useFace;
+        run.fontEmSize = pxEm;
+        run.glyphCount = 1;
+        run.glyphIndices = &useGid;
+        run.glyphAdvances = &advPx;
+        run.glyphOffsets = &off;
+        run.isSideways = FALSE;
+        run.bidiLevel = 0;
+        HRESULT hr = st.factory2->TranslateColorGlyphRun(
+            0.0f, 0.0f, &run, nullptr,
+            DWRITE_MEASURING_MODE_NATURAL, nullptr, 0, &outEnum);
+        return SUCCEEDED(hr) && outEnum != nullptr;
+    };
+
+    IDWriteColorGlyphRunEnumerator* enumerator = nullptr;
+    if (!tryTranslate(face, glyphIdx, advLogical, enumerator) && isEmoji && cp != 0) {
+        if (IDWriteFontFace* ef = ensureDWriteEmojiFace(st)) {
+            UINT32 ucp = cp;
+            UINT16 eg = 0;
+            if (SUCCEEDED(ef->GetGlyphIndices(&ucp, 1, &eg)) && eg != 0) {
+                DWRITE_GLYPH_METRICS gm{};
+                f32 eAdv = advLogical;
+                if (SUCCEEDED(ef->GetDesignGlyphMetrics(&eg, 1, &gm, FALSE))) {
+                    eAdv = static_cast<f32>(gm.advanceWidth) * (pxEm / (st.dpi * st.emojiUpem));
+                }
+                if (tryTranslate(ef, eg, eAdv, enumerator)) {
+                    advLogical = eAdv;
+                }
             }
         }
     }
-    if (!face || glyphIdx == 0) return false;
-
-    FLOAT advPx = static_cast<FLOAT>(advLogical * st.dpi);
-    DWRITE_GLYPH_OFFSET off{ 0.0f, 0.0f };
-    DWRITE_GLYPH_RUN run{};
-    run.fontFace = face;
-    run.fontEmSize = pxEm;
-    run.glyphCount = 1;
-    run.glyphIndices = &glyphIdx;
-    run.glyphAdvances = &advPx;
-    run.glyphOffsets = &off;
-    run.isSideways = FALSE;
-    run.bidiLevel = 0;
-
-    IDWriteColorGlyphRunEnumerator* enumerator = nullptr;
-    HRESULT hr = st.factory2->TranslateColorGlyphRun(
-        0.0f, 0.0f, &run, nullptr,
-        DWRITE_MEASURING_MODE_NATURAL, nullptr, 0, &enumerator);
-    if (FAILED(hr) || !enumerator) return false;
+    if (!enumerator) return false;
 
     std::vector<EmojiLayer> layers;
     RECT total{ 0, 0, 0, 0 };
@@ -88,7 +94,7 @@ bool tryRasterizeDWriteColorEmoji(DWriteState& st, u32 cp, IDWriteFontFace* face
         const DWRITE_COLOR_GLYPH_RUN* crun = nullptr;
         if (FAILED(enumerator->GetCurrentRun(&crun)) || !crun) continue;
         IDWriteGlyphRunAnalysis* analysis = nullptr;
-        hr = st.factory->CreateGlyphRunAnalysis(
+        HRESULT hr = st.factory->CreateGlyphRunAnalysis(
             &crun->glyphRun, 1.0f, nullptr,
             DWRITE_RENDERING_MODE_NATURAL_SYMMETRIC,
             DWRITE_MEASURING_MODE_NATURAL,
@@ -113,10 +119,10 @@ bool tryRasterizeDWriteColorEmoji(DWriteState& st, u32 cp, IDWriteFontFace* face
         if (crun->paletteIndex == 0xFFFFu) {
             l.r = 1.0f; l.g = 1.0f; l.b = 1.0f; l.a = 1.0f;
         } else {
-            l.r = crun->runColor.r;
-            l.g = crun->runColor.g;
-            l.b = crun->runColor.b;
-            l.a = crun->runColor.a;
+            l.r = srgbUnitToLin(crun->runColor.r);
+            l.g = srgbUnitToLin(crun->runColor.g);
+            l.b = srgbUnitToLin(crun->runColor.b);
+            l.a = clampf(crun->runColor.a, 0.0f, 1.0f);
         }
         layers.push_back(l);
     }
@@ -147,7 +153,7 @@ bool tryRasterizeDWriteColorEmoji(DWriteState& st, u32 cp, IDWriteFontFace* face
         for (u32 y = 0; y < lh; ++y) {
             for (u32 x = 0; x < lw; ++x) {
                 size_t si = (static_cast<size_t>(y) * lw + x) * 3u;
-                f32 cov = static_cast<f32>(st.rgbScratch[si] + st.rgbScratch[si + 1u] + st.rgbScratch[si + 2u]) / (3.0f * 255.0f);
+                f32 cov = static_cast<f32>(st.rgbScratch[si] + st.rgbScratch[si + 1u] * 2u + st.rgbScratch[si + 2u] + 2u) / (4.0f * 255.0f);
                 f32 sa = l.a * cov;
                 if (sa <= 0.001f) continue;
                 size_t di = (static_cast<size_t>(oy + y) * tw + (ox + x)) * 4u;
@@ -166,19 +172,22 @@ bool tryRasterizeDWriteColorEmoji(DWriteState& st, u32 cp, IDWriteFontFace* face
         size_t k = i * 4u;
         f32 a = accum[k + 3u];
         if (a > 1e-4f) {
-            st.rgbaScratch[k + 0u] = static_cast<u8>(clampf(accum[k + 0u] / a, 0.0f, 1.0f) * 255.0f + 0.5f);
-            st.rgbaScratch[k + 1u] = static_cast<u8>(clampf(accum[k + 1u] / a, 0.0f, 1.0f) * 255.0f + 0.5f);
-            st.rgbaScratch[k + 2u] = static_cast<u8>(clampf(accum[k + 2u] / a, 0.0f, 1.0f) * 255.0f + 0.5f);
+            st.rgbaScratch[k + 0u] = static_cast<u8>(linUnitToSrgb(accum[k + 0u] / a) * 255.0f + 0.5f);
+            st.rgbaScratch[k + 1u] = static_cast<u8>(linUnitToSrgb(accum[k + 1u] / a) * 255.0f + 0.5f);
+            st.rgbaScratch[k + 2u] = static_cast<u8>(linUnitToSrgb(accum[k + 2u] / a) * 255.0f + 0.5f);
             st.rgbaScratch[k + 3u] = static_cast<u8>(clampf(a, 0.0f, 1.0f) * 255.0f + 0.5f);
         }
     }
 
     AtlasRect ar = st.colorAtlas.alloc(tw, th);
     if (!ar.ok) {
-        st.colorAtlas.reset();
-        st.cache.clear();
-        ar = st.colorAtlas.alloc(tw, th);
-        if (!ar.ok) return false;
+        if (st.colorAtlas.grow()) {
+            ar = st.colorAtlas.alloc(tw, th);
+        }
+    }
+    if (!ar.ok) {
+        st.colorAtlas.markPendingReset();
+        return false;
     }
     st.colorAtlas.write(ar.x, ar.y, tw, th, st.rgbaScratch.data(), tw * 4u);
 

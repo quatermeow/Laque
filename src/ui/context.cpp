@@ -18,6 +18,10 @@ Context::~Context() {
             m_impl->renderer->destroyTexture(m_impl->colorEmojiTex);
             m_impl->colorEmojiTex = kNoTexture;
         }
+        if (m_impl->renderer && m_impl->iconTex != kNoTexture) {
+            m_impl->renderer->destroyTexture(m_impl->iconTex);
+            m_impl->iconTex = kNoTexture;
+        }
         m_impl->tree.release();
         delete m_impl;
         m_impl = nullptr;
@@ -85,7 +89,10 @@ void Context::beginFrame(f32 width, f32 height, f32 dpiScale, f32 dt) {
     c.hasFocusedText = false;
     c.activeCursor = Cursor::Arrow;
 
-    if (c.text) c.text->setDpi(c.dpi);
+    if (c.text) {
+        c.text->beginFrame();
+        c.text->setDpi(c.dpi);
+    }
     c.processFrameEvents();
     c.updateHitTesting();
     c.updateScrollInertia();
@@ -100,10 +107,17 @@ void Context::endFrame() {
         measureHeights(c.tree, *c.text, c.arena, c.tree.root);
         arrangeHeights(c.tree, c.arena, c.tree.root, 0.0f, c.viewH);
 
+        c.nodeStatePtrs.assign(c.tree.count, nullptr);
+        u32 capBefore = c.states.capacity();
+        bool statesGrew = false;
         for (u32 i = 0; i < c.tree.count; ++i) {
             LayoutNode& n = c.tree.get(i);
             if (n.id == kNoId) continue;
             WidgetState& ws = c.states.getOrInsert(n.id);
+            if (c.states.capacity() != capBefore) {
+                statesGrew = true;
+                capBefore = c.states.capacity();
+            }
             if ((c.inspectEnabled || c.strictIdsFlag) && ws.lastFrame == c.frame) ++c.dupIdCount;
             ws.rect = { n.rectX, n.rectY, n.rectW, n.rectH };
             ws.layer = n.layer;
@@ -122,6 +136,7 @@ void Context::endFrame() {
             ws.sx = clampf(ws.sx, 0.0f, maxSX);
             ws.sy = clampf(ws.sy, 0.0f, maxSY);
             ws.lastFrame = c.frame;
+            if (!statesGrew) c.nodeStatePtrs[i] = &ws;
             if (c.inspectEnabled) {
                 DebugNodeInfo di{};
                 di.id = n.id; di.rect = ws.rect; di.pad = n.style.pad;
@@ -130,15 +145,28 @@ void Context::endFrame() {
                 c.debugNodes.push_back(di);
             }
         }
+        if (statesGrew) {
+            for (u32 i = 0; i < c.tree.count; ++i) {
+                LayoutNode& n = c.tree.get(i);
+                if (n.id != kNoId) c.nodeStatePtrs[i] = c.states.find(n.id);
+            }
+        }
 
         Rect fullClip = { 0.0f, 0.0f, c.viewW, c.viewH };
-        c.emitTree(c.tree.root, fullClip, Vec4{}, 1.0f, fullClip, fullClip, false, kNoId);
+        c.batchQuads.clear();
+        c.batchGlyphs.clear();
+        c.batchActive = false;
+        c.batchMaxDepth = 0;
+        c.emitTree(c.tree.root, fullClip, Vec4{}, 1.0f, fullClip, fullClip, false, kNoId, 0);
+        c.flushBatch();
+        c.batchActive = false;
     }
 
     if (c.activeDragId != kNoId && c.mouseDownState[0]) {
         for (const auto& dv : c.dragValues) {
             if (dv.id == c.activeDragId && dv.ptr) {
                 f32 delta = dv.vertical ? (c.mouse.y - c.dragStartMouse.y) : (c.mouse.x - c.dragStartMouse.x);
+                if (dv.invert) delta = -delta;
                 *dv.ptr = clampf(c.dragStartVal + delta, dv.minV, dv.maxV);
                 c.redrawRequested = true;
             }
@@ -166,6 +194,7 @@ void Context::endFrame() {
     finalizeAccessibility(c);
     finalizeDragDrop(c);
     syncColorEmojiAtlas(c);
+    syncIconAtlas(c);
     c.flushBuckets();
 
     c.drawList.width = c.viewW;
@@ -190,6 +219,7 @@ void Context::endFrame() {
         c.drawList.atlasW = c.text->atlasWidth();
         c.drawList.atlasH = c.text->atlasHeight();
         c.drawList.atlasDirty = c.text->atlasDirty();
+        c.drawList.atlasReset = c.text->atlasWasReset();
         u32 dx0 = 0, dy0 = 0, dx1 = 0, dy1 = 0;
         if (c.text->atlasDirtyRect(dx0, dy0, dx1, dy1)) {
             c.drawList.atlasDirtyX0 = dx0;
@@ -264,16 +294,6 @@ void Context::destroyShader(ShaderId shader) {
 }
 Str Context::lastShaderError() const {
     return m_impl->renderer ? m_impl->renderer->lastShaderError() : Str{};
-}
-bool Context::loadFont(Str path, TextFamily slot) {
-    bool ok = m_impl->text ? m_impl->text->loadFont(path, slot) : false;
-    if (ok) m_impl->redrawRequested = true;
-    return ok;
-}
-bool Context::loadFontFromMemory(Span<const u8> data, TextFamily slot) {
-    bool ok = m_impl->text ? m_impl->text->loadFontFromMemory(data, slot) : false;
-    if (ok) m_impl->redrawRequested = true;
-    return ok;
 }
 Vec2 Context::viewport() const { return { m_impl->viewW, m_impl->viewH }; }
 f32 Context::dpiScale() const { return m_impl->dpi; }
@@ -459,7 +479,7 @@ Response Context::queryResponse(Id id) const {
     return r;
 }
 
-void Context::registerDragValue(Id id, f32* value, f32 minV, f32 maxV, bool vertical) {
+void Context::registerDragValue(Id id, f32* value, f32 minV, f32 maxV, bool vertical, bool invert) {
     ContextImpl& c = *m_impl;
     if (c.pressedId == id && c.mousePressedState[0]) {
         c.activeDragId = id;
@@ -472,6 +492,7 @@ void Context::registerDragValue(Id id, f32* value, f32 minV, f32 maxV, bool vert
     dv.minV = minV;
     dv.maxV = maxV;
     dv.vertical = vertical;
+    dv.invert = invert;
     dv.startVal = c.dragStartVal;
     c.dragValues.push_back(dv);
 }

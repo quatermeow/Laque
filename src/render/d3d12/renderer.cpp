@@ -238,6 +238,8 @@ public:
 
     TextureId createTextureRgba(u32 width, u32 height, const u8* rgba) override { return d3d12api::createD12TextureRgba(m_st, width, height, rgba); }
     bool updateTextureRgba(TextureId tex, u32 width, u32 height, const u8* rgba) override { return d3d12api::updateD12TextureRgba(m_st, tex, width, height, rgba); }
+    TextureId createTextureFloat(u32 width, u32 height, const f32* rgba) override { return d3d12api::createD12TextureFloat(m_st, width, height, rgba); }
+    bool updateTextureFloat(TextureId tex, u32 width, u32 height, const f32* rgba) override { return d3d12api::updateD12TextureFloat(m_st, tex, width, height, rgba); }
     TextureId loadTexture(Str path) override {
         u32 w = 0, h = 0; std::vector<u8> rgba;
         return loadImageRgba(path, w, h, rgba) ? createTextureRgba(w, h, rgba.data()) : kNoTexture;
@@ -252,6 +254,7 @@ public:
     }
     void destroyTexture(TextureId tex) override { d3d12api::destroyD12Texture(m_st, tex); }
     ShaderId createShader(Str hlslPixelSrc, Str entry) override { return d3d12api::createD12Shader(m_st, hlslPixelSrc, entry); }
+    ShaderId createShaderGlsl(Str glslFragSrc) override { return d3d12api::createD12Shader(m_st, glslFragSrc, "psMain"); }
     void destroyShader(ShaderId shader) override { d3d12api::destroyD12Shader(m_st, shader); }
     Str lastShaderError() const override { return m_st.lastShaderError; }
 
@@ -348,10 +351,10 @@ private:
             auto bd = d12BufDesc(static_cast<UINT64>(pitch) * m_st.atlasH);
             m_st.dev->CreateCommittedResource(&hpUp, D3D12_HEAP_FLAG_NONE, &bd, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&m_st.atlasUp));
         }
-        if ((needNew || list.atlasDirty) && m_st.atlas && m_st.atlasUp) {
+        if ((needNew || list.atlasDirty || list.atlasReset) && m_st.atlas && m_st.atlasUp) {
             UINT pitch = (m_st.atlasW + 255u) & ~255u;
-            u32 y0 = (!needNew && list.atlasDirtyY1 > list.atlasDirtyY0 && list.atlasDirtyY1 <= m_st.atlasH) ? list.atlasDirtyY0 : 0u;
-            u32 y1 = (!needNew && list.atlasDirtyY1 > list.atlasDirtyY0 && list.atlasDirtyY1 <= m_st.atlasH) ? list.atlasDirtyY1 : m_st.atlasH;
+            u32 y0 = (!needNew && !list.atlasReset && list.atlasDirtyY1 > list.atlasDirtyY0 && list.atlasDirtyY1 <= m_st.atlasH) ? list.atlasDirtyY0 : 0u;
+            u32 y1 = (!needNew && !list.atlasReset && list.atlasDirtyY1 > list.atlasDirtyY0 && list.atlasDirtyY1 <= m_st.atlasH) ? list.atlasDirtyY1 : m_st.atlasH;
             void* ptr = nullptr;
             if (SUCCEEDED(m_st.atlasUp->Map(0, nullptr, &ptr)) && ptr) {
                 for (u32 y = y0; y < y1; ++y) {

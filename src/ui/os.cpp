@@ -122,4 +122,64 @@ void Context::requestClose() {
     if (m_impl->platform) m_impl->platform->requestClose();
 }
 
+bool Context::loadFont(Str path, TextFamily slot) {
+    bool ok = m_impl->text ? m_impl->text->loadFont(path, slot) : false;
+    if (ok) m_impl->redrawRequested = true;
+    return ok;
+}
+
+bool Context::loadFontFromMemory(Span<const u8> data, TextFamily slot) {
+    bool ok = m_impl->text ? m_impl->text->loadFontFromMemory(data, slot) : false;
+    if (ok) m_impl->redrawRequested = true;
+    return ok;
+}
+
+bool Context::loadFontStyled(Str path, TextFamily slot, Weight weight, bool italic) {
+    bool ok = m_impl->text ? m_impl->text->loadFontStyled(path, slot, weight, italic) : false;
+    if (ok) m_impl->redrawRequested = true;
+    return ok;
+}
+
+bool Context::loadFontStyledFromMemory(Span<const u8> data, TextFamily slot, Weight weight, bool italic) {
+    bool ok = m_impl->text ? m_impl->text->loadFontStyledFromMemory(data, slot, weight, italic) : false;
+    if (ok) m_impl->redrawRequested = true;
+    return ok;
+}
+
+bool Context::loadFontFamily(Str familyName, TextFamily slot) {
+    bool ok = m_impl->text ? m_impl->text->loadFontFamily(familyName, slot) : false;
+    if (ok) m_impl->redrawRequested = true;
+    return ok;
+}
+
+bool Context::addFallbackFont(Str path) {
+    bool ok = m_impl->text ? m_impl->text->addFallbackFont(path) : false;
+    if (ok) m_impl->redrawRequested = true;
+    return ok;
+}
+
+bool Context::addFallbackFontFromMemory(Span<const u8> data) {
+    bool ok = m_impl->text ? m_impl->text->addFallbackFontFromMemory(data) : false;
+    if (ok) m_impl->redrawRequested = true;
+    return ok;
+}
+
+void Context::clearCustomFonts(TextFamily slot) {
+    if (m_impl->text) {
+        m_impl->text->clearCustomFonts(slot);
+        m_impl->redrawRequested = true;
+    }
+}
+
+void Context::setFontRenderMode(FontRenderMode mode) {
+    if (m_impl->text) {
+        m_impl->text->setRenderMode(mode);
+        m_impl->redrawRequested = true;
+    }
+}
+
+FontRenderMode Context::fontRenderMode() const {
+    return m_impl->text ? m_impl->text->renderMode() : FontRenderMode::Auto;
+}
+
 }

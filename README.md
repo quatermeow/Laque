@@ -38,6 +38,10 @@ CSS Flexbox and Grid solvers handle sizing and alignment without per-frame heap 
   <img src="docs/other/showcase.png" width="100%" alt="Laque showcase: C++20 IDE, Halide color grading, Forma modular synth, Monolith 3D editor, and Strata topographic atlas" />
 </p>
 
+<p align="center">
+  <a href="https://quatermeow.github.io/Laque/"><b>Try Live WebGL2 Demo →</b></a>
+</p>
+
 ## Quick Start
 
 ```cpp
@@ -102,7 +106,7 @@ Or compile the `.cpp` files directly with C++20, putting each `src/` subdirector
 - **Windows (MSVC, primary):** compile with `/std:c++20 /permissive- /utf-8 /DUNICODE /D_UNICODE /DNOMINMAX /DWIN32_LEAN_AND_MEAN` and link `d3d11 d3d12 d3d9 opengl32 dxgi d3dcompiler dcomp dwrite dwmapi windowscodecs user32 gdi32 ole32 oleaut32 oleacc imm32 comdlg32 shell32` (`.lib`). Add `/DLAQUE_BUILD_DLL` with `/DLL` to build `laque.dll` for foreign-language bindings.
 - **Linux:** compile `src/platform/linux/` (X11 + Wayland), `src/text/ttf/`, `src/render/gl/linux.cpp`, `src/render/vulkan/`, and `src/platform/null/` with `-std=c++20 -Iinclude -Isrc -ldl -lpthread` (add `-DLAQUE_BUILD_SHARED -shared -fPIC` for `liblaque.so`).
 - **macOS:** compile `src/platform/macos/`, `src/text/ttf/`, `src/render/metal/`, `src/render/gl/macos.cpp`, `src/render/vulkan/`, and `src/platform/null/` with `-std=c++20 -Iinclude -Isrc -framework Cocoa -framework Metal -framework OpenGL -framework QuartzCore -ldl` (add `-DLAQUE_BUILD_SHARED -dynamiclib -fPIC` for `liblaque.dylib`).
-- **Web (Emscripten):** run `./build/build.sh --wasm` to build `out/liblaque.a` targeting `WebGL2` with `src/platform/web/`, `src/render/webgl/`, and `src/text/ttf/` (see `examples/web/index.html`).
+- **Web (Emscripten):** run `./build/build.sh --wasm` to build `out/liblaque.a` targeting `WebGL2` with `src/platform/web/`, `src/render/webgl/`, and `src/text/ttf/` (all five apps under `examples/{ide,grade,rack,engine,topo}/` build for both native desktop and WebGL2).
 - **Android (NDK):** compile `src/platform/android/activity.cpp`, `src/text/ttf/`, `src/render/gles/`, `src/render/vulkan/`, and `src/platform/null/` with `-std=c++20 -fPIC -DLAQUE_BUILD_SHARED -Iinclude -Isrc` and link `-landroid -lEGL -lGLESv3 -llog -ldl` into `liblaque.so`.
 
 ## Documentation
@@ -120,7 +124,7 @@ Or compile the `.cpp` files directly with C++20, putting each `src/` subdirector
     <tr><td><a href="docs/specs/widgets.md">Widgets</a></td><td>Optional controls, <code>Object</code> gizmos, <code>DockSpace</code>, inspector, and <code>TextEditor</code></td></tr>
     <tr><td><a href="docs/specs/architecture.md">Architecture</a></td><td>Frame loop, layout solvers, GPU streams, platforms, and backends</td></tr>
     <tr><td><a href="docs/specs/ai.md">AI &amp; Automation</a></td><td>Canonical API surface, JSON accessibility dump, action injection, and shared-library usage</td></tr>
-    <tr><td><a href="docs/version/v0.6.md">Changelog</a></td><td>Release highlights, changes, and fixes for <code>v0.6</code></td></tr>
+    <tr><td><a href="docs/version/v0.7.md">Changelog</a></td><td>Release highlights, changes, and fixes for <code>v0.7</code></td></tr>
   </tbody>
 </table>
 

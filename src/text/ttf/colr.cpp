@@ -1,4 +1,6 @@
+#include "text/ttf/bitmap.h"
 #include "text/ttf/font.h"
+#include "text/unicode.h"
 #include <algorithm>
 #include <cmath>
 
@@ -28,20 +30,34 @@ constexpr u32 mkTag(char a, char b, char c, char d) {
 
 }
 
-bool Font::rasterizeColorGlyph(u16 gid, f32 scale, std::vector<u8>& outRgba, u32& outW, u32& outH, GlyphBox& outBox) const {
+bool Font::rasterizeColorGlyph(u16 gid, f32 scale, f32 targetPx, std::vector<u8>& outRgba, u32& outW, u32& outH, GlyphBox& outBox) const {
     outRgba.clear();
     outW = 0;
     outH = 0;
     outBox = {};
     if (!m_valid || gid == 0) return false;
 
+    const u8* p = m_data.data();
+    size_t sz = m_data.size();
+
+    if ((m_cbdtOff && m_cblcOff) || m_sbixOff) {
+        i32 bx = 0, by = 0;
+        if (decodeBitmapColorGlyph(p, sz, m_cbdtOff, m_cbdtLen, m_cblcOff, m_cblcLen,
+                m_sbixOff, m_sbixLen, m_numGlyphs, gid, targetPx, outRgba, outW, outH, bx, by)) {
+            outBox.x0 = bx;
+            outBox.y0 = -by;
+            outBox.x1 = bx + static_cast<i32>(outW);
+            outBox.y1 = -by + static_cast<i32>(outH);
+            outBox.ok = true;
+            return true;
+        }
+    }
+
     u32 colrLen = 0, cpalLen = 0;
     u32 colrOff = findTable(mkTag('C', 'O', 'L', 'R'), colrLen);
     u32 cpalOff = findTable(mkTag('C', 'P', 'A', 'L'), cpalLen);
     if (!colrOff || colrLen < 14 || !cpalOff || cpalLen < 14) return false;
 
-    const u8* p = m_data.data();
-    size_t sz = m_data.size();
     u16 numBase = colrU16(p, colrOff + 2, sz);
     u32 baseOff = colrOff + colrU32(p, colrOff + 4, sz);
     u32 layerOff = colrOff + colrU32(p, colrOff + 8, sz);
@@ -89,19 +105,19 @@ bool Font::rasterizeColorGlyph(u16 gid, f32 scale, std::vector<u8>& outRgba, u32
         u16 pidx = colrU16(p, lo2 + 2, sz);
         GlyphBox lb{};
         edges.clear();
-        if (!buildEdges(lgid, scale, edges, lb)) continue;
+        if (!buildEdges(lgid, scale, 0.0f, false, edges, lb)) continue;
         std::vector<u8> alpha;
         u32 lw = 0, lh = 0;
-        rasterizeEdges(edges, lb, alpha, lw, lh);
+        rasterizeEdges(edges, lb, alpha, lw, lh, false);
         if (lw == 0 || lh == 0) continue;
 
         f32 r = 1.0f, g = 1.0f, b = 1.0f, a = 1.0f;
         if (pidx != 0xFFFFu) {
             size_t co = colorRecOff + static_cast<size_t>(pal0Off + pidx) * 4u;
             if (co + 4 <= sz) {
-                b = p[co + 0] / 255.0f;
-                g = p[co + 1] / 255.0f;
-                r = p[co + 2] / 255.0f;
+                b = srgbUnitToLin(p[co + 0] / 255.0f);
+                g = srgbUnitToLin(p[co + 1] / 255.0f);
+                r = srgbUnitToLin(p[co + 2] / 255.0f);
                 a = p[co + 3] / 255.0f;
             }
         }
@@ -142,9 +158,9 @@ bool Font::rasterizeColorGlyph(u16 gid, f32 scale, std::vector<u8>& outRgba, u32
         size_t k = i * 4u;
         f32 a = accum[k + 3u];
         if (a > 1e-4f) {
-            outRgba[k + 0u] = static_cast<u8>(clampf(accum[k + 0u] / a, 0.0f, 1.0f) * 255.0f + 0.5f);
-            outRgba[k + 1u] = static_cast<u8>(clampf(accum[k + 1u] / a, 0.0f, 1.0f) * 255.0f + 0.5f);
-            outRgba[k + 2u] = static_cast<u8>(clampf(accum[k + 2u] / a, 0.0f, 1.0f) * 255.0f + 0.5f);
+            outRgba[k + 0u] = static_cast<u8>(linUnitToSrgb(accum[k + 0u] / a) * 255.0f + 0.5f);
+            outRgba[k + 1u] = static_cast<u8>(linUnitToSrgb(accum[k + 1u] / a) * 255.0f + 0.5f);
+            outRgba[k + 2u] = static_cast<u8>(linUnitToSrgb(accum[k + 2u] / a) * 255.0f + 0.5f);
             outRgba[k + 3u] = static_cast<u8>(clampf(a, 0.0f, 1.0f) * 255.0f + 0.5f);
         }
     }

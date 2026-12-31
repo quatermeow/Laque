@@ -207,7 +207,7 @@ void progressBar(Context& ui, f32 value, f32 height = 6.0f, Color fill = Color::
 
 TabResult tab(Context& ui, Id id, Str label, const TabStyle& style = {});
 Response treeRow(Context& ui, Id id, Str label, const TreeRowStyle& style = {});
-bool splitPane(Context& ui, Id id, bool vertical, f32& value, f32 minV, f32 maxV, f32 thickness = 5.0f);
+bool splitPane(Context& ui, Id id, bool vertical, f32& value, f32 minV, f32 maxV, f32 thickness = 5.0f, bool invert = false);
 
 bool input(Context& ui, Id id, std::string& text, const InputStyle& style = {});
 void tooltip(Context& ui, Str text, Rect anchor);

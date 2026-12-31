@@ -2,7 +2,7 @@
 
 <h1>Architecture</h1>
 
-<p>Frame loop, layout solvers, GPU streams, platform abstraction, and backend contracts for <strong>Laque v0.6</strong>.</p>
+<p>Frame loop, layout solvers, GPU streams, platform abstraction, and backend contracts for <strong>Laque v0.7</strong>.</p>
 
 <p>
   <a href="../../README.md">← README</a> &nbsp;·&nbsp;

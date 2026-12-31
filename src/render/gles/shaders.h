@@ -100,7 +100,7 @@ float sdRoundBox(vec2 p, vec2 b, vec4 r, float smoothK) {
 }
 
 void main() {
-    float aa = 1.0 / max(uDpi, 1.0);
+    float aa = 1.0 / max(uDpi, 0.5);
     float clipMask = 1.0;
     if (vPos.x < vClip.x || vPos.y < vClip.y || vPos.x > vClip.x + vClip.z || vPos.y > vClip.y + vClip.w) discard;
     if (vClipRad.x + vClipRad.y + vClipRad.z + vClipRad.w > 0.5) {
@@ -118,6 +118,7 @@ void main() {
     float hasRad = vRad.x + vRad.y + vRad.z + vRad.w;
 
     if (kind < 0.5 && hasRad < 0.5 && hasBdr < 0.001 && vMeta.z < 0.5) {
+        if (boxPos.x < 0.0 || boxPos.y < 0.0 || boxPos.x > vRect.z || boxPos.y > vRect.w) discard;
         float fa = vColor.a * opacity * clipMask;
         oColor = vec4(vColor.rgb * fa, fa);
         return;
@@ -218,7 +219,7 @@ void main() {
 )";
 
 inline constexpr const char* kGlyphFS = R"(#version 300 es
-precision mediump float;
+precision highp float;
 in vec2 vPos;
 in vec2 vUv;
 flat in vec4 vColor;
@@ -240,7 +241,7 @@ void main() {
         vec2 ch = vClip.zw * 0.5;
         vec2 cp = vPos - (vClip.xy + ch);
         vec4 cr = min(vClipRad, min(ch.x, ch.y));
-        cm = clamp(0.5 - sdClip(cp, ch, cr) / max(1.0 / max(uDpi, 1.0), 0.001), 0.0, 1.0);
+        cm = clamp(0.5 - sdClip(cp, ch, cr) / max(1.0 / max(uDpi, 0.5), 0.001), 0.0, 1.0);
         if (cm <= 0.001) discard;
     }
     float cov = texture(uAtlas, vUv).r;
@@ -257,7 +258,7 @@ layout(location=2) in vec4 aClip;
 layout(location=3) in vec4 aClipRad;
 uniform vec2 uView;
 out vec2 vPos;
-flat out vec4 vColor;
+out vec4 vColor;
 flat out vec4 vClip;
 flat out vec4 vClipRad;
 void main() {
@@ -270,9 +271,9 @@ void main() {
 )";
 
 inline constexpr const char* kTriFS = R"(#version 300 es
-precision mediump float;
+precision highp float;
 in vec2 vPos;
-flat in vec4 vColor;
+in vec4 vColor;
 flat in vec4 vClip;
 flat in vec4 vClipRad;
 uniform float uDpi;
@@ -290,7 +291,7 @@ void main() {
         vec2 ch = vClip.zw * 0.5;
         vec2 cp = vPos - (vClip.xy + ch);
         vec4 cr = min(vClipRad, min(ch.x, ch.y));
-        cm = clamp(0.5 - sdRoundBox(cp, ch, cr) / max(1.0 / max(uDpi, 1.0), 0.001), 0.0, 1.0);
+        cm = clamp(0.5 - sdRoundBox(cp, ch, cr) / max(1.0 / max(uDpi, 0.5), 0.001), 0.0, 1.0);
         if (cm <= 0.001) discard;
     }
     float a = vColor.a * cm;

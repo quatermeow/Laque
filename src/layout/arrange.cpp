@@ -242,17 +242,19 @@ void arrangeWidths(NodeTree& tree, Arena& arena, u32 idx, f32 x, f32 availW) {
         arrangeGridWidths(tree, arena, idx, innerX, innerW);
         return;
     }
-    u32 flowCount = countFlowChildren(tree, idx);
-    if (flowCount == 0) {
+    if (n.childCount == 0) {
         n.contentW = n.style.pad.horiz();
         return;
     }
 
     constexpr u32 kStack = 64;
     u32 flowStack[kStack];
-    u32* flow = flowCount <= kStack ? flowStack : arena.allocArray<u32>(flowCount);
     u32 actual = 0;
-    collectFlow(tree, idx, flow, actual);
+    u32* flow = collectFlowArena(tree, idx, flowStack, kStack, arena, actual);
+    if (actual == 0) {
+        n.contentW = n.style.pad.horiz();
+        return;
+    }
 
     if (!isRowDir(n.style.dir)) {
         f32 maxContentW = 0.0f;
@@ -347,17 +349,19 @@ void arrangeHeights(NodeTree& tree, Arena& arena, u32 idx, f32 y, f32 availH) {
         arrangeGridHeights(tree, arena, idx, innerY, innerH);
         return;
     }
-    u32 flowCount = countFlowChildren(tree, idx);
-    if (flowCount == 0) {
+    if (n.childCount == 0) {
         n.contentH = n.style.pad.vert();
         return;
     }
 
     constexpr u32 kStack = 64;
     u32 flowStack[kStack];
-    u32* flow = flowCount <= kStack ? flowStack : arena.allocArray<u32>(flowCount);
     u32 actual = 0;
-    collectFlow(tree, idx, flow, actual);
+    u32* flow = collectFlowArena(tree, idx, flowStack, kStack, arena, actual);
+    if (actual == 0) {
+        n.contentH = n.style.pad.vert();
+        return;
+    }
 
     bool row = isRowDir(n.style.dir);
     bool wrapped = n.style.wrap != WrapMode::NoWrap;

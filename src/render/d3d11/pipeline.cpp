@@ -124,7 +124,7 @@ bool initD3D11Pipelines(D3D11State& st) {
     cbd.ByteWidth = sizeof(DrawConstants);
     st.device->CreateBuffer(&cbd, nullptr, &st.drawCB);
 
-    st.drawRingCap = 256;
+    st.drawRingCap = 1024;
     cbd.ByteWidth = st.drawRingCap * 256u;
     st.device->CreateBuffer(&cbd, nullptr, &st.drawRingCB);
 

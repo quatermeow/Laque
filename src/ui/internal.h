@@ -109,6 +109,7 @@ struct DragValue {
     f32 minV = 0.0f;
     f32 maxV = 0.0f;
     bool vertical = false;
+    bool invert = false;
     f32 startVal = 0.0f;
     f32 startPos = 0.0f;
 };
@@ -155,6 +156,19 @@ inline Theme coreDefaultTheme() {
     return t;
 }
 
+struct BatchedQuad {
+    u16 depth = 0;
+    u8 sub = 0;
+    u8 pad = 0;
+    QuadInst q{};
+};
+
+struct BatchedGlyph {
+    u16 depth = 0;
+    u16 pad = 0;
+    GlyphInst g{};
+};
+
 struct ContextImpl {
     Context* owner = nullptr;
     Platform* platform = nullptr;
@@ -183,8 +197,17 @@ struct ContextImpl {
     std::vector<Event> frameEvents;
     std::vector<DragValue> dragValues;
     std::vector<std::function<void(Context&, Rect, Rect, Vec4, u8)>> customDraws;
+    std::vector<ShapedGlyph> shapedScratch;
+    std::vector<WidgetState*> nodeStatePtrs;
 
     LayerBuckets buckets[kMaxLayers];
+    std::vector<BatchedQuad> batchQuads;
+    std::vector<BatchedGlyph> batchGlyphs;
+    std::vector<u32> batchOrder;
+    bool batchActive = false;
+    u8 batchLayer = 0;
+    u16 batchDepth = 0;
+    u16 batchMaxDepth = 0;
     std::vector<QuadInst> outQuads;
     std::vector<GlyphInst> outGlyphs;
     std::vector<TriVert> outTris;
@@ -196,6 +219,12 @@ struct ContextImpl {
     TextureId colorEmojiTex = kNoTexture;
     u32 colorEmojiW = 0;
     u32 colorEmojiH = 0;
+    TextureId iconTex = kNoTexture;
+    std::vector<u8> iconAtlasRgba;
+    u8 iconCached[64] = {};
+    bool iconAtlasDirty = false;
+    bool iconAtlasNeedsPatch = false;
+    bool iconAtlasDisabled = false;
     u32 frame = 1;
     u32 autoCounter = 1;
     f32 viewW = 1280.0f;
@@ -294,7 +323,8 @@ struct ContextImpl {
     void updateHitTesting();
     void updateScrollInertia();
     void updateWidgetAnims();
-    void emitTree(u32 idx, Rect clip, Vec4 clipRad, f32 opacity, Rect stickyView = {}, Rect parentFlowRect = {}, bool inScroll = false, Id scrollParentId = kNoId);
+    void emitTree(u32 idx, Rect clip, Vec4 clipRad, f32 opacity, Rect stickyView = {}, Rect parentFlowRect = {}, bool inScroll = false, Id scrollParentId = kNoId, u16 depth = 0);
+    void flushBatch();
     void flushBuckets();
     void pruneStaleState();
 };
@@ -315,5 +345,7 @@ Vec2 applyTransformStack(const ContextImpl& ctx, Vec2 p);
 void finalizeDragDrop(ContextImpl& ctx);
 void finalizeAccessibility(ContextImpl& ctx);
 void syncColorEmojiAtlas(ContextImpl& ctx);
+void syncIconAtlas(ContextImpl& ctx);
+bool tryEmitIconFromAtlas(ContextImpl& ctx, Icon icon, Rect r, Color color, Rect clip, Vec4 clipRad, f32 rotDeg, Vec2 scale, f32 emissive, u8 layer);
 
 }

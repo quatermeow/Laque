@@ -1,3 +1,4 @@
+#include "render/core/shaderx.h"
 #include "render/d3d11/internal.h"
 #include "render/d3d11/postshaders.h"
 #include <d3dcompiler.h>
@@ -9,16 +10,7 @@ ShaderId createD3D11Shader(D3D11State& st, Str hlslPixelSrc, Str entry) {
     st.lastShaderError.clear();
     if (!st.device || hlslPixelSrc.empty()) return kNoShader;
 
-    std::string full;
-    bool hasMain = hlslPixelSrc.find("psMain(") != Str::npos;
-    if (!hasMain) {
-        full.reserve(std::strlen(kCustomShaderPrelude) + hlslPixelSrc.size() + 4);
-        full.append(kCustomShaderPrelude);
-        full.append("\n");
-        full.append(hlslPixelSrc);
-    } else {
-        full.assign(hlslPixelSrc);
-    }
+    std::string full = rcore::buildFxProgram(hlslPixelSrc, rcore::FxTarget::Hlsl5);
 
     std::string ep = entry.empty() ? std::string("psMain") : std::string(entry);
     ID3DBlob* code = nullptr;

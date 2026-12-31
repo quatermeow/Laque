@@ -2,7 +2,7 @@
 
 <h1>Guide</h1>
 
-<p>Setup, layout cookbook, and practical examples for <strong>Laque v0.6</strong>.</p>
+<p>Setup, layout cookbook, and practical examples for <strong>Laque v0.7</strong>.</p>
 
 <p>
   <a href="../../README.md">← README</a> &nbsp;·&nbsp;

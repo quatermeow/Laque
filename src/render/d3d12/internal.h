@@ -20,6 +20,7 @@ struct D12TexSlot {
     u32 w = 0;
     u32 h = 0;
     bool uploaded = false;
+    bool isFloat = false;
 };
 
 struct D12State {
@@ -75,6 +76,8 @@ void drawD12Shader(D12State& st, const DrawList& list, const ShaderCall& call, U
 void runD12BackdropBlur(D12State& st, UINT bbIdx);
 TextureId createD12TextureRgba(D12State& st, u32 width, u32 height, const u8* rgba);
 bool updateD12TextureRgba(D12State& st, TextureId tex, u32 width, u32 height, const u8* rgba);
+TextureId createD12TextureFloat(D12State& st, u32 width, u32 height, const f32* rgba);
+bool updateD12TextureFloat(D12State& st, TextureId tex, u32 width, u32 height, const f32* rgba);
 void destroyD12Texture(D12State& st, TextureId tex);
 void uploadPendingD12Textures(D12State& st);
 D3D12_GPU_DESCRIPTOR_HANDLE d12SrvGpu(const D12State& st, u32 idx);

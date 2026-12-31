@@ -106,6 +106,14 @@ public:
     Str lastShaderError() const;
     bool loadFont(Str path, TextFamily slot);
     bool loadFontFromMemory(Span<const u8> data, TextFamily slot);
+    bool loadFontStyled(Str path, TextFamily slot, Weight weight, bool italic = false);
+    bool loadFontStyledFromMemory(Span<const u8> data, TextFamily slot, Weight weight, bool italic = false);
+    bool loadFontFamily(Str familyName, TextFamily slot);
+    bool addFallbackFont(Str path);
+    bool addFallbackFontFromMemory(Span<const u8> data);
+    void clearCustomFonts(TextFamily slot);
+    void setFontRenderMode(FontRenderMode mode);
+    FontRenderMode fontRenderMode() const;
 
     Vec2 viewport() const;
     f32 dpiScale() const;
@@ -324,7 +332,7 @@ public:
     TextEngine& textEngine();
     Response queryResponse(Id id) const;
     Response hit(Id id, Rect rect, Cursor cursor = Cursor::Hand, bool focusable = false, u8 layer = 0);
-    void registerDragValue(Id id, f32* value, f32 minV, f32 maxV, bool vertical);
+    void registerDragValue(Id id, f32* value, f32 minV, f32 maxV, bool vertical, bool invert = false);
 
     bool beginDragSource(Id id, Str tag, const void* data, u32 size, const std::function<void()>& preview = {});
     bool beginDragValueSource(Id id, Str tag, u64 value, const std::function<void()>& preview = {});

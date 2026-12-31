@@ -1,6 +1,7 @@
 #if defined(__linux__) && !defined(__ANDROID__)
 
 #include "render/core/plan.h"
+#include "render/core/shaderx.h"
 #include "render/gl/fxshaders.h"
 #include "render/gl/linuxabi.h"
 #include "render/gl/shaders.h"
@@ -190,16 +191,25 @@ public:
                 if (sc.shader != kNoShader && sc.shader <= m_fxProgs.size() && m_fxProgs[sc.shader - 1]) {
                     GLuint p = m_fxProgs[sc.shader - 1];
                     m_gl.useProgram(p);
+                    m_gl.uniform2f(m_gl.getUniformLocation(p, "uView"), list.width, list.height);
+                    m_gl.uniform1f(m_gl.getUniformLocation(p, "uDpi"), list.dpiScale);
+                    m_gl.uniform1f(m_gl.getUniformLocation(p, "uTime"), list.time);
+                    m_gl.uniform2f(m_gl.getUniformLocation(p, "uMouse"), list.mouse.x, list.mouse.y);
                     m_gl.uniform4f(m_gl.getUniformLocation(p, "uRect"), sc.rect.x, sc.rect.y, sc.rect.w, sc.rect.h);
                     m_gl.uniform4f(m_gl.getUniformLocation(p, "uClip"), sc.clip.x, sc.clip.y, sc.clip.w, sc.clip.h);
+                    m_gl.uniform4f(m_gl.getUniformLocation(p, "uClipRad"), sc.clipRad.x, sc.clipRad.y, sc.clipRad.z, sc.clipRad.w);
                     m_gl.uniform4f(m_gl.getUniformLocation(p, "uRad"), sc.radius.x, sc.radius.y, sc.radius.z, sc.radius.w);
-                    m_gl.uniform4f(m_gl.getUniformLocation(p, "uP0"), sc.params.p0.x, sc.params.p0.y, sc.params.p0.z, sc.params.p0.w);
-                    m_gl.uniform4f(m_gl.getUniformLocation(p, "uP1"), sc.params.p1.x, sc.params.p1.y, sc.params.p1.z, sc.params.p1.w);
-                    m_gl.uniform2f(m_gl.getUniformLocation(p, "uView"), list.width, list.height);
-                    m_gl.uniform1f(m_gl.getUniformLocation(p, "uTime"), list.time);
-                    m_gl.uniform1f(m_gl.getUniformLocation(p, "uOpacity"), sc.opacity);
+                    m_gl.uniform4f(m_gl.getUniformLocation(p, "uMeta"), sc.opacity, sc.emissive, 0.0f, 0.0f);
+                    m_gl.uniform4f(m_gl.getUniformLocation(p, "sP0"), sc.params.p0.x, sc.params.p0.y, sc.params.p0.z, sc.params.p0.w);
+                    m_gl.uniform4f(m_gl.getUniformLocation(p, "sP1"), sc.params.p1.x, sc.params.p1.y, sc.params.p1.z, sc.params.p1.w);
+                    m_gl.uniform4f(m_gl.getUniformLocation(p, "sP2"), sc.params.p2.x, sc.params.p2.y, sc.params.p2.z, sc.params.p2.w);
+                    m_gl.uniform4f(m_gl.getUniformLocation(p, "sP3"), sc.params.p3.x, sc.params.p3.y, sc.params.p3.z, sc.params.p3.w);
+                    GLuint itex = (sc.texId != kNoTexture && sc.texId <= m_textures.size()) ? m_textures[sc.texId - 1].id : 0u;
+                    m_gl.activeTexture(kTexture0 + 2); m_gl.bindTexture(kTexture2D, itex);
+                    m_gl.uniform1i(m_gl.getUniformLocation(p, "gImage"), 2);
                     m_gl.bindVertexArray(m_fxVao);
                     m_gl.drawArrays(kTriangles, 0, 6);
+                    m_gl.activeTexture(kTexture0);
                 }
             }
         }
@@ -250,6 +260,36 @@ public:
         return true;
     }
 
+    TextureId createTextureFloat(u32 width, u32 height, const f32* rgba) override {
+        if (!m_ctx || !rgba || width == 0 || height == 0) return kNoTexture;
+        m_gl.makeCurrent(m_dpy, m_win, m_ctx);
+        GLuint id = 0;
+        m_gl.genTextures(1, &id);
+        m_gl.bindTexture(kTexture2D, id);
+        m_gl.texParameteri(kTexture2D, kTextureMinFilter, 0x2600);
+        m_gl.texParameteri(kTexture2D, kTextureMagFilter, 0x2600);
+        m_gl.texParameteri(kTexture2D, kTextureWrapS, kClampToEdge);
+        m_gl.texParameteri(kTexture2D, kTextureWrapT, kClampToEdge);
+        m_gl.texImage2D(kTexture2D, 0, 0x8814, static_cast<GLsizei>(width), static_cast<GLsizei>(height), 0, kRgba, kFloat, rgba);
+        m_textures.push_back({ id, width, height });
+        return static_cast<TextureId>(m_textures.size());
+    }
+
+    bool updateTextureFloat(TextureId tex, u32 width, u32 height, const f32* rgba) override {
+        if (!m_ctx || tex == kNoTexture || tex > m_textures.size() || !rgba || width == 0 || height == 0) return false;
+        m_gl.makeCurrent(m_dpy, m_win, m_ctx);
+        auto& t = m_textures[tex - 1];
+        if (!t.id) return false;
+        m_gl.bindTexture(kTexture2D, t.id);
+        if (t.w != width || t.h != height) {
+            m_gl.texImage2D(kTexture2D, 0, 0x8814, static_cast<GLsizei>(width), static_cast<GLsizei>(height), 0, kRgba, kFloat, rgba);
+            t.w = width; t.h = height;
+        } else {
+            m_gl.texSubImage2D(kTexture2D, 0, 0, 0, static_cast<GLsizei>(width), static_cast<GLsizei>(height), kRgba, kFloat, rgba);
+        }
+        return true;
+    }
+
     TextureId loadTexture(Str path) override {
         u32 w = 0, h = 0; std::vector<u8> rgba;
         return loadImageRgba(path, w, h, rgba) ? createTextureRgba(w, h, rgba.data()) : kNoTexture;
@@ -270,10 +310,13 @@ public:
         if (m_textures[tex - 1].id) { m_gl.deleteTextures(1, &m_textures[tex - 1].id); m_textures[tex - 1] = {}; }
     }
 
+    ShaderId createShader(Str hlslPixelSrc, Str) override {
+        return createShaderGlsl(hlslPixelSrc);
+    }
     ShaderId createShaderGlsl(Str glslFragSrc) override {
         if (!m_ctx || glslFragSrc.empty()) return kNoShader;
         m_gl.makeCurrent(m_dpy, m_win, m_ctx);
-        std::string full(glapi::kFxPrelude); full.append("\n"); full.append(glslFragSrc);
+        std::string full = rcore::buildFxProgram(glslFragSrc, rcore::FxTarget::Glsl330);
         GLuint p = m_gl.compileProg(glapi::kFxVS, full.c_str());
         if (!p) return kNoShader;
         m_fxProgs.push_back(p);

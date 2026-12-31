@@ -303,6 +303,12 @@ LAQUE_API uint32_t lqLoadTexture(LqContext* ui, const char* path);
 LAQUE_API uint32_t lqCreateTextureRgba(LqContext* ui, uint32_t w, uint32_t h, const uint8_t* rgba);
 LAQUE_API void lqDestroyTexture(LqContext* ui, uint32_t tex);
 LAQUE_API int32_t lqLoadFont(LqContext* ui, const char* path, uint8_t family);
+LAQUE_API int32_t lqLoadFontStyled(LqContext* ui, const char* path, uint8_t family, uint8_t weight, int32_t italic);
+LAQUE_API int32_t lqLoadFontMemory(LqContext* ui, const uint8_t* data, uint32_t size, uint8_t family);
+LAQUE_API int32_t lqLoadFontFamily(LqContext* ui, const char* familyName, uint8_t family);
+LAQUE_API int32_t lqAddFallbackFont(LqContext* ui, const char* path);
+LAQUE_API void lqClearCustomFonts(LqContext* ui, uint8_t family);
+LAQUE_API void lqSetFontRenderMode(LqContext* ui, uint8_t mode);
 
 LAQUE_API void lqEmitRect(LqContext* ui, LqRect rect, LqColor bg, float radius, float cornerSmooth, uint8_t layer);
 LAQUE_API void lqEmitGradientRect(LqContext* ui, LqRect rect, uint8_t gradKind, float angleDeg, LqColor from, LqColor to, float radius, uint8_t layer);

@@ -98,9 +98,7 @@ rm -rf "$OBJDIR"
 mkdir -p "$OBJDIR" "$OUTDIR"
 
 BASE_FLAGS=(-std=c++20 -O2 -Wall -Wextra -Werror -I"$ROOT/include" -I"$ROOT/src")
-if [[ "$WASM" -eq 1 ]]; then
-    BASE_FLAGS+=(-sUSE_WEBGL2=1 -sFULL_ES3=1)
-else
+if [[ "$WASM" -eq 0 ]]; then
     BASE_FLAGS+=(-fPIC)
 fi
 
@@ -118,13 +116,13 @@ compile_batch() {
         "$CXX" "${BASE_FLAGS[@]}" ${EXTRA_FLAGS[@]+"${EXTRA_FLAGS[@]}"} -c "$src" -o "$obj" &
         pids+=($!)
         if [[ ${#pids[@]} -ge "$NJOBS" ]]; then
-            for p in "${pids[@]}"; do
+            for p in ${pids[@]+"${pids[@]}"}; do
                 if ! wait "$p"; then failed=1; fi
             done
             pids=()
         fi
     done
-    for p in "${pids[@]}"; do
+    for p in ${pids[@]+"${pids[@]}"}; do
         if ! wait "$p"; then failed=1; fi
     done
     if [[ "$failed" -ne 0 ]]; then
@@ -144,7 +142,7 @@ for entry in "${DIRS[@]}"; do
     shopt -s nullglob
     files=("$ROOT/$dir"/*.cpp)
     shopt -u nullglob
-    for src in "${files[@]}"; do
+    for src in ${files[@]+"${files[@]}"}; do
         if [[ -n "$EXCLUDE_REGEX" && "$src" =~ $EXCLUDE_REGEX ]]; then
             continue
         fi
@@ -200,9 +198,9 @@ if [[ "$MODE" == "shared" || "$MODE" == "all" ]]; then
     fi
     out="$OUTDIR/liblaque.$SHARED_EXT"
     if [[ "$OS" == "Darwin" ]]; then
-        "$CXX" -dynamiclib -o "$out" "${SH_OBJS[@]}" "${LINK_FLAGS[@]}"
+        "$CXX" -dynamiclib -o "$out" "${SH_OBJS[@]}" ${LINK_FLAGS[@]+"${LINK_FLAGS[@]}"}
     else
-        "$CXX" -shared -o "$out" "${SH_OBJS[@]}" "${LINK_FLAGS[@]}"
+        "$CXX" -shared -o "$out" "${SH_OBJS[@]}" ${LINK_FLAGS[@]+"${LINK_FLAGS[@]}"}
     fi
     echo "SHARED_OK -> $out"
 fi

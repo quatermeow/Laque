@@ -85,6 +85,8 @@ float4 main(PSIn i) : COLOR0 {
 
     if (mode > 1.5 && mode < 2.5) {
         float cov = tex2D(gAtlas, i.rad.xy).r;
+        float gb = max(i.meta.z, 0.25);
+        cov = pow(max(cov, 0.0), 1.0 / gb);
         float a = cov * i.col0.a * cm;
         return float4(srgbToLin(i.col0.rgb) * a, a);
     }

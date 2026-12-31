@@ -203,6 +203,7 @@ struct DrawList {
     u32 atlasDirtyX1 = 0;
     u32 atlasDirtyY1 = 0;
     bool atlasDirty = false;
+    bool atlasReset = false;
 };
 
 }

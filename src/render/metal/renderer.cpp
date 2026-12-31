@@ -3,6 +3,7 @@
 #include "platform/macos/objc.h"
 #include "platform/macos/platform.h"
 #include "render/core/plan.h"
+#include "render/core/shaderx.h"
 #include "render/metal/shaders.h"
 #include "render/png.h"
 #include "render/registry.h"
@@ -18,6 +19,7 @@ namespace {
 
 constexpr uint64_t kFmtR8Unorm = 10;
 constexpr uint64_t kFmtRgba8Unorm = 70;
+constexpr uint64_t kFmtRgba32Float = 125;
 constexpr uint64_t kFmtBgra8Srgb = 81;
 constexpr uint64_t kLoadClear = 2;
 constexpr uint64_t kStoreStore = 1;
@@ -36,6 +38,10 @@ struct MTLRegion {
 };
 
 struct FrameUni { f32 viewX, viewY, dpi, pad; };
+struct FxUniforms {
+    f32 viewDpiTime[4], mousePad[4], sRect[4], sClip[4], sClipRad[4], sRad[4], sMeta[4];
+    f32 sP0[4], sP1[4], sP2[4], sP3[4];
+};
 
 struct MtlQuadV {
     f32 x, y, r, g, b, a, rx, ry, rw, rh;
@@ -97,6 +103,8 @@ public:
     void shutdown() override {
         for (auto& t : m_tex) if (t.tex) mac::send<void>(t.tex, "release");
         m_tex.clear();
+        for (id p : m_fxPipes) if (p) mac::send<void>(p, "release");
+        m_fxPipes.clear();
         if (m_atlas) { mac::send<void>(m_atlas, "release"); m_atlas = nullptr; }
         if (m_sampler) { mac::send<void>(m_sampler, "release"); m_sampler = nullptr; }
         if (m_qPipe) { mac::send<void>(m_qPipe, "release"); m_qPipe = nullptr; }
@@ -165,6 +173,8 @@ public:
                 mac::send<void>(enc, "setRenderPipelineState:", m_tPipe);
                 mac::send<void>(enc, "setVertexBuffer:offset:atIndex:", tBuf, static_cast<uint64_t>(0), static_cast<uint64_t>(0));
                 mac::send<void>(enc, "drawPrimitives:vertexStart:vertexCount:", kPrimTriangle, static_cast<uint64_t>(cmd.offset), static_cast<uint64_t>(cmd.count));
+            } else if (cmd.kind == CmdKind::Shader && cmd.offset < list.shaderCallCount) {
+                drawFx(enc, list, list.shaderCalls[cmd.offset], uni);
             }
         }
         mac::send<void>(enc, "endEncoding");
@@ -225,8 +235,60 @@ public:
         if (tex == kNoTexture || tex > m_tex.size() || !m_tex[tex - 1].tex) return;
         mac::send<void>(m_tex[tex - 1].tex, "release"); m_tex[tex - 1] = {};
     }
+    TextureId createTextureFloat(u32 w, u32 h, const f32* rgba) override {
+        if (!m_dev || !rgba || w == 0 || h == 0) return kNoTexture;
+        id desc = mac::send<id>(mac::cls("MTLTextureDescriptor"), "texture2DDescriptorWithPixelFormat:width:height:mipmapped:", kFmtRgba32Float, static_cast<uint64_t>(w), static_cast<uint64_t>(h), static_cast<signed char>(0));
+        mac::send<void>(desc, "setUsage:", kUsageShaderRead);
+        id t = mac::send<id>(m_dev, "newTextureWithDescriptor:", desc);
+        if (!t) return kNoTexture;
+        MTLRegion reg{ { 0, 0, 0 }, { w, h, 1 } };
+        mac::send<void>(t, "replaceRegion:mipmapLevel:withBytes:bytesPerRow:", reg, static_cast<uint64_t>(0), rgba, static_cast<uint64_t>(w * 16u));
+        m_tex.push_back({ t, w, h }); return static_cast<TextureId>(m_tex.size());
+    }
+    bool updateTextureFloat(TextureId tex, u32 w, u32 h, const f32* rgba) override {
+        if (tex == kNoTexture || tex > m_tex.size() || !m_tex[tex - 1].tex || !rgba || m_tex[tex - 1].w != w || m_tex[tex - 1].h != h) return false;
+        MTLRegion reg{ { 0, 0, 0 }, { w, h, 1 } };
+        mac::send<void>(m_tex[tex - 1].tex, "replaceRegion:mipmapLevel:withBytes:bytesPerRow:", reg, static_cast<uint64_t>(0), rgba, static_cast<uint64_t>(w * 16u));
+        return true;
+    }
+    ShaderId createShader(Str src, Str) override { return createShaderGlsl(src); }
+    ShaderId createShaderGlsl(Str src) override {
+        if (!m_dev || src.empty()) return kNoShader;
+        std::string msl = rcore::buildFxProgram(src, rcore::FxTarget::Msl);
+        id err = nullptr;
+        id lib = mac::send<id>(m_dev, "newLibraryWithSource:options:error:", mac::nsString(msl.c_str()), static_cast<id>(nullptr), &err);
+        if (!lib) return kNoShader;
+        id vd = mac::send<id>(mac::cls("MTLVertexDescriptor"), "vertexDescriptor");
+        id pipe = makePipeline(lib, "fxVS", "fxFS", vd);
+        mac::send<void>(lib, "release");
+        if (!pipe) return kNoShader;
+        m_fxPipes.push_back(pipe); return static_cast<ShaderId>(m_fxPipes.size());
+    }
+    void destroyShader(ShaderId sh) override {
+        if (sh == kNoShader || sh > m_fxPipes.size() || !m_fxPipes[sh - 1]) return;
+        mac::send<void>(m_fxPipes[sh - 1], "release"); m_fxPipes[sh - 1] = nullptr;
+    }
 
 private:
+    void drawFx(id enc, const DrawList& list, const ShaderCall& sc, const FrameUni& uni) {
+        if (sc.shader == kNoShader || sc.shader > m_fxPipes.size() || !m_fxPipes[sc.shader - 1]) return;
+        FxUniforms fu{
+            { uni.viewX, uni.viewY, uni.dpi, list.time }, { list.mouse.x, list.mouse.y, 0.0f, 0.0f },
+            { sc.rect.x, sc.rect.y, sc.rect.w, sc.rect.h }, { sc.clip.x, sc.clip.y, sc.clip.w, sc.clip.h },
+            { sc.clipRad.x, sc.clipRad.y, sc.clipRad.z, sc.clipRad.w }, { sc.radius.x, sc.radius.y, sc.radius.z, sc.radius.w },
+            { sc.opacity, sc.emissive, 0.0f, 0.0f },
+            { sc.params.p0.x, sc.params.p0.y, sc.params.p0.z, sc.params.p0.w },
+            { sc.params.p1.x, sc.params.p1.y, sc.params.p1.z, sc.params.p1.w },
+            { sc.params.p2.x, sc.params.p2.y, sc.params.p2.z, sc.params.p2.w },
+            { sc.params.p3.x, sc.params.p3.y, sc.params.p3.z, sc.params.p3.w },
+        };
+        mac::send<void>(enc, "setRenderPipelineState:", m_fxPipes[sc.shader - 1]);
+        mac::send<void>(enc, "setVertexBytes:length:atIndex:", &fu, static_cast<uint64_t>(sizeof(fu)), static_cast<uint64_t>(0));
+        mac::send<void>(enc, "setFragmentBytes:length:atIndex:", &fu, static_cast<uint64_t>(sizeof(fu)), static_cast<uint64_t>(0));
+        id it = (sc.texId != kNoTexture && sc.texId <= m_tex.size() && m_tex[sc.texId - 1].tex) ? m_tex[sc.texId - 1].tex : m_atlas;
+        if (it) mac::send<void>(enc, "setFragmentTexture:atIndex:", it, static_cast<uint64_t>(2));
+        mac::send<void>(enc, "drawPrimitives:vertexStart:vertexCount:", kPrimTriangle, static_cast<uint64_t>(0), static_cast<uint64_t>(6));
+    }
     static void setAttr(id vd, uint64_t idx, uint64_t fmt, uint64_t off) {
         id attrs = mac::send<id>(vd, "attributes");
         id a = mac::send<id>(attrs, "objectAtIndexedSubscript:", idx);
@@ -344,6 +406,7 @@ private:
     id m_drawable = nullptr, m_pendingCmd = nullptr, m_lastTex = nullptr;
     u32 m_w = 1280, m_h = 800, m_atlasW = 0, m_atlasH = 0;
     std::vector<MtlTex> m_tex;
+    std::vector<id> m_fxPipes;
     std::vector<MtlQuadV> m_qV;
     std::vector<MtlGlyphV> m_gV;
     std::vector<MtlTriV> m_tV;

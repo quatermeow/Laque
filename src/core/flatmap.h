@@ -27,10 +27,14 @@ public:
     Entry* entries() { return m_entries; }
     const Entry* entries() const { return m_entries; }
 
+    static u32 slotFor(Id key, u32 mask) {
+        return static_cast<u32>((key * 0x9E3779B97F4A7C15ull) >> 32) & mask;
+    }
+
     V* find(Id key) {
         if (m_cap == 0 || key == 0) return nullptr;
         u32 mask = m_cap - 1;
-        u32 i = static_cast<u32>(key ^ (key >> 32)) & mask;
+        u32 i = slotFor(key, mask);
         for (;;) {
             if (!m_entries[i].used) return nullptr;
             if (m_entries[i].key == key) return &m_entries[i].value;
@@ -41,7 +45,7 @@ public:
     const V* find(Id key) const {
         if (m_cap == 0 || key == 0) return nullptr;
         u32 mask = m_cap - 1;
-        u32 i = static_cast<u32>(key ^ (key >> 32)) & mask;
+        u32 i = slotFor(key, mask);
         for (;;) {
             if (!m_entries[i].used) return nullptr;
             if (m_entries[i].key == key) return &m_entries[i].value;
@@ -55,7 +59,7 @@ public:
             grow(m_cap == 0 ? 64u : m_cap * 2u);
         }
         u32 mask = m_cap - 1;
-        u32 i = static_cast<u32>(key ^ (key >> 32)) & mask;
+        u32 i = slotFor(key, mask);
         for (;;) {
             if (!m_entries[i].used) {
                 m_entries[i].key = key;
@@ -90,7 +94,7 @@ public:
             u32 hole = idx;
             u32 scan = (idx + 1) & mask;
             while (m_entries[scan].used) {
-                u32 home = static_cast<u32>(m_entries[scan].key ^ (m_entries[scan].key >> 32)) & mask;
+                u32 home = slotFor(m_entries[scan].key, mask);
                 bool moveIt = (hole < scan)
                     ? (home <= hole || home > scan)
                     : (home <= hole && home > scan);
@@ -142,7 +146,7 @@ private:
         u32 mask = m_cap - 1;
         for (u32 i = 0; i < oldCap; ++i) {
             if (!old[i].used) continue;
-            u32 j = static_cast<u32>(old[i].key ^ (old[i].key >> 32)) & mask;
+            u32 j = slotFor(old[i].key, mask);
             while (m_entries[j].used) j = (j + 1) & mask;
             m_entries[j].key = old[i].key;
             m_entries[j].used = 1;

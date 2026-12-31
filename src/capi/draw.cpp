@@ -17,6 +17,29 @@ int32_t lqLoadFont(LqContext* ui, const char* path, uint8_t family) {
     if (!ui || !path) return 0;
     return reinterpret_cast<laque::Context*>(ui)->loadFont(cstr(path), family ? laque::TextFamily::Mono : laque::TextFamily::Sans) ? 1 : 0;
 }
+int32_t lqLoadFontStyled(LqContext* ui, const char* path, uint8_t family, uint8_t weight, int32_t italic) {
+    if (!ui || !path) return 0;
+    auto wt = weight <= 3 ? static_cast<laque::Weight>(weight) : laque::Weight::Regular;
+    return reinterpret_cast<laque::Context*>(ui)->loadFontStyled(cstr(path), family ? laque::TextFamily::Mono : laque::TextFamily::Sans, wt, italic != 0) ? 1 : 0;
+}
+int32_t lqLoadFontMemory(LqContext* ui, const uint8_t* data, uint32_t size, uint8_t family) {
+    if (!ui || !data || size == 0) return 0;
+    return reinterpret_cast<laque::Context*>(ui)->loadFontFromMemory({ data, size }, family ? laque::TextFamily::Mono : laque::TextFamily::Sans) ? 1 : 0;
+}
+int32_t lqLoadFontFamily(LqContext* ui, const char* familyName, uint8_t family) {
+    if (!ui || !familyName) return 0;
+    return reinterpret_cast<laque::Context*>(ui)->loadFontFamily(cstr(familyName), family ? laque::TextFamily::Mono : laque::TextFamily::Sans) ? 1 : 0;
+}
+int32_t lqAddFallbackFont(LqContext* ui, const char* path) {
+    if (!ui || !path) return 0;
+    return reinterpret_cast<laque::Context*>(ui)->addFallbackFont(cstr(path)) ? 1 : 0;
+}
+void lqClearCustomFonts(LqContext* ui, uint8_t family) {
+    if (ui) reinterpret_cast<laque::Context*>(ui)->clearCustomFonts(family ? laque::TextFamily::Mono : laque::TextFamily::Sans);
+}
+void lqSetFontRenderMode(LqContext* ui, uint8_t mode) {
+    if (ui && mode <= 2) reinterpret_cast<laque::Context*>(ui)->setFontRenderMode(static_cast<laque::FontRenderMode>(mode));
+}
 
 void lqEmitRect(LqContext* ui, LqRect rect, LqColor bg, float radius, float cornerSmooth, uint8_t layer) {
     if (!ui) return;

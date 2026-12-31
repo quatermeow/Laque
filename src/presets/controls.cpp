@@ -159,7 +159,7 @@ void progressBar(Context& ui, f32 value, f32 height, Color fill) {
     });
 }
 
-bool splitPane(Context& ui, Id id, bool vertical, f32& value, f32 minV, f32 maxV, f32 thickness) {
+bool splitPane(Context& ui, Id id, bool vertical, f32& value, f32 minV, f32 maxV, f32 thickness, bool invert) {
     const Theme& t = ui.theme();
     f32 hv = ui.hoverAnim(id);
     f32 av = ui.activeAnim(id);
@@ -195,7 +195,7 @@ bool splitPane(Context& ui, Id id, bool vertical, f32& value, f32 minV, f32 maxV
     });
 
     f32 prev = value;
-    ui.registerDragValue(id, &value, minV, maxV, vertical);
+    ui.registerDragValue(id, &value, minV, maxV, vertical, invert);
     return std::fabs(value - prev) > 0.01f;
 }
 

@@ -232,6 +232,7 @@ public:
     }
     void destroyTexture(TextureId tex) override { d3d9api::destroyD9Texture(m_st, tex); }
     ShaderId createShader(Str hlslPixelSrc, Str entry) override { return d3d9api::createD9Shader(m_st, hlslPixelSrc, entry); }
+    ShaderId createShaderGlsl(Str glslFragSrc) override { return d3d9api::createD9Shader(m_st, glslFragSrc, "main"); }
     ShaderId createShaderBuiltin(u32 builtinId) override { return d3d9api::createD9BuiltinShader(m_st, builtinId); }
     void destroyShader(ShaderId shader) override { d3d9api::destroyD9Shader(m_st, shader); }
     Str lastShaderError() const override { return m_st.lastShaderError; }
@@ -271,7 +272,7 @@ private:
             m_atlasW = list.atlasW; m_atlasH = list.atlasH;
             m_st.dev->CreateTexture(m_atlasW, m_atlasH, 1, D3DUSAGE_DYNAMIC, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &m_atlas, nullptr);
         }
-        if (m_atlas && (list.atlasDirty || m_atlasFirst)) {
+        if (m_atlas && (list.atlasDirty || list.atlasReset || m_atlasFirst)) {
             D3DLOCKED_RECT lr{};
             if (SUCCEEDED(m_atlas->LockRect(0, &lr, nullptr, D3DLOCK_DISCARD))) {
                 for (u32 y = 0; y < m_atlasH; ++y) {
@@ -312,7 +313,7 @@ private:
         for (int i = 0; i < 6; ++i) {
             m_verts.push_back({ g.x + uvs[i][0] * g.w, g.y + uvs[i][1] * g.h, r, gg, b, a, 0,0,0,0, 0,0,0,0,
                 0,0,0,0, lerpf(g.u0, g.u1, uvs[i][0]), lerpf(g.v0, g.v1, uvs[i][1]), 0,0,
-                0,0,0,0, g.clipX, g.clipY, g.clipW, g.clipH, g.clipRadTL, g.clipRadTR, g.clipRadBR, g.clipRadBL, 2.0f, 1.0f, 0.0f, 0.0f });
+                0,0,0,0, g.clipX, g.clipY, g.clipW, g.clipH, g.clipRadTL, g.clipRadTR, g.clipRadBR, g.clipRadBL, 2.0f, 1.0f, g.gammaBoost, 0.0f });
         }
     }
 

@@ -41,8 +41,12 @@ public:
         static_assert(std::is_trivially_destructible_v<T>);
         if (count == 0) return nullptr;
         void* p = alloc(sizeof(T) * static_cast<size_t>(count), alignof(T));
-        for (u32 i = 0; i < count; ++i) {
-            new (static_cast<T*>(p) + i) T{};
+        if constexpr (std::is_scalar_v<T> || std::is_trivially_copyable_v<T>) {
+            std::memset(p, 0, sizeof(T) * static_cast<size_t>(count));
+        } else {
+            for (u32 i = 0; i < count; ++i) {
+                new (static_cast<T*>(p) + i) T{};
+            }
         }
         return static_cast<T*>(p);
     }

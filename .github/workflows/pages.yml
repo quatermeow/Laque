@@ -1,0 +1,145 @@
+name: Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Emscripten
+        uses: mymindstorm/setup-emsdk@v14
+
+      - name: Build WebGL2 demos
+        shell: bash
+        run: |
+          mkdir -p _site fonts
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-dejavu-core
+          cp /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf fonts/sans.ttf
+          cp /usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf fonts/mono.ttf
+          bash build/build.sh --wasm
+          for d in ide grade rack engine topo; do
+            mkdir -p "_site/$d"
+            em++ -std=c++20 -O2 -Iinclude -I"examples/$d" "examples/$d"/*.cpp out/liblaque.a \
+              -sUSE_WEBGL2=1 -sFULL_ES3=1 -sALLOW_MEMORY_GROWTH=1 \
+              --preload-file fonts@/fonts \
+              -o "_site/$d/laque.js"
+            cat > "_site/$d/index.html" <<'HTML'
+          <!doctype html>
+          <html lang="en">
+          <head>
+            <meta charset="utf-8" />
+            <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+            <title>Laque</title>
+            <style>
+              html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #0c0d12; }
+              #canvas { display: block; width: 100vw; height: 100vh; outline: none; }
+            </style>
+          </head>
+          <body>
+            <canvas id="canvas" tabindex="0"></canvas>
+            <script>
+              window.Module = { canvas: document.getElementById('canvas') };
+            </script>
+            <script async src="laque.js"></script>
+          </body>
+          </html>
+          HTML
+          done
+          cat > "_site/index.html" <<'HTML'
+          <!doctype html>
+          <html lang="en">
+          <head>
+            <meta charset="utf-8" />
+            <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+            <title>Laque</title>
+            <style>
+              * { box-sizing: border-box; }
+              html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #0b0c0f; color: #e6e9ef; font-family: system-ui, -apple-system, Segoe UI, sans-serif; }
+              .bar { display: flex; align-items: center; gap: 6px; height: 40px; padding: 0 12px; background: #111318; border-bottom: 1px solid #232730; }
+              .brand { font-weight: 700; font-size: 13px; letter-spacing: 0.02em; margin-right: 10px; color: #fff; text-decoration: none; }
+              button { border: 1px solid transparent; background: transparent; color: #9aa3b2; font-size: 12px; padding: 5px 11px; border-radius: 6px; cursor: pointer; }
+              button:hover { color: #fff; background: #1b1f27; }
+              button.active { color: #fff; background: #232834; border-color: #343b4a; }
+              .spacer { flex: 1; }
+              .gh { font-size: 12px; color: #9aa3b2; text-decoration: none; padding: 4px 8px; border-radius: 6px; }
+              .gh:hover { color: #fff; background: #1b1f27; }
+              .stage { position: relative; width: 100%; height: calc(100vh - 40px); overflow: hidden; background: #0b0c0f; }
+              iframe { position: absolute; inset: 0; border: 0; width: 100%; height: 100%; display: block; background: #0b0c0f; visibility: hidden; pointer-events: none; }
+              iframe.active { visibility: visible; pointer-events: auto; }
+            </style>
+          </head>
+          <body>
+            <div class="bar">
+              <button data-demo="ide">IDE</button>
+              <button data-demo="grade">Halide</button>
+              <button data-demo="rack">Forma</button>
+              <button data-demo="engine">Monolith</button>
+              <button data-demo="topo">Strata</button>
+              <span class="spacer"></span>
+              <a class="gh" href="https://github.com/quatermeow/Laque" target="_blank" rel="noopener">GitHub</a>
+            </div>
+            <div class="stage" id="stage"></div>
+            <script>
+              const valid = ['ide', 'grade', 'rack', 'engine', 'topo'];
+              const stage = document.getElementById('stage');
+              const buttons = [...document.querySelectorAll('button[data-demo]')];
+              const frames = new Map();
+              function ensureFrame(d) {
+                let f = frames.get(d);
+                if (!f) {
+                  f = document.createElement('iframe');
+                  f.dataset.demo = d;
+                  f.src = d + '/index.html';
+                  stage.appendChild(f);
+                  frames.set(d, f);
+                }
+                return f;
+              }
+              function select(name) {
+                const d = valid.includes(name) ? name : 'ide';
+                const active = ensureFrame(d);
+                frames.forEach((f, k) => f.classList.toggle('active', k === d));
+                active.focus();
+                buttons.forEach(b => b.classList.toggle('active', b.dataset.demo === d));
+                const u = new URL(location.href);
+                u.searchParams.set('demo', d);
+                history.replaceState(null, '', u);
+              }
+              buttons.forEach(b => b.addEventListener('click', () => select(b.dataset.demo)));
+              select(new URLSearchParams(location.search).get('demo') || 'ide');
+            </script>
+          </body>
+          </html>
+          HTML
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

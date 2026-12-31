@@ -193,19 +193,50 @@ struct TextMetrics {
     f32 capHeight = 0.0f;
 };
 
+struct ShapedGlyph {
+    GlyphInfo glyph = {};
+    f32 x = 0.0f;
+    f32 y = 0.0f;
+    u32 cluster = 0;
+    u32 codepoint = 0;
+};
+
 class TextEngine {
 public:
     virtual ~TextEngine() = default;
     virtual bool init(f32 dpiScale) = 0;
     virtual void shutdown() = 0;
     virtual void setDpi(f32 dpiScale) = 0;
+    virtual void beginFrame() {}
     virtual TextMetrics measure(Str text, const TextStyle& style, f32 maxWidth = 0.0f) = 0;
     virtual f32 lineHeight(const TextStyle& style) = 0;
     virtual f32 ascent(const TextStyle& style) = 0;
+    virtual FontFaceMetrics faceMetrics(TextFamily family, f32 size, Weight weight, bool italic) {
+        TextStyle ts{};
+        ts.family = family;
+        ts.size = size;
+        ts.weight = weight;
+        ts.italic = italic;
+        FontFaceMetrics m{};
+        m.ascent = ascent(ts);
+        m.descent = size * 0.22f;
+        m.capHeight = size * 0.72f;
+        m.xHeight = size * 0.52f;
+        m.underlinePos = size * 0.14f;
+        m.underlineThick = size >= 18.0f ? 1.5f : 1.0f;
+        m.strikePos = size * 0.28f;
+        m.strikeThick = size >= 18.0f ? 1.5f : 1.0f;
+        m.valid = true;
+        return m;
+    }
     virtual GlyphInfo glyph(u32 codepoint, TextFamily family, f32 size, Weight weight) = 0;
     virtual GlyphInfo glyphStyled(u32 codepoint, TextFamily family, f32 size, Weight weight, bool italic) {
         (void)italic;
         return glyph(codepoint, family, size, weight);
+    }
+    virtual GlyphInfo glyphSubpixel(u32 codepoint, TextFamily family, f32 size, Weight weight, bool italic, f32 subX) {
+        (void)subX;
+        return glyphStyled(codepoint, family, size, weight, italic);
     }
     virtual f32 glyphAdvance(u32 codepoint, TextFamily family, f32 size, Weight weight) = 0;
     virtual f32 glyphAdvanceOnly(u32 codepoint, TextFamily family, f32 size, Weight weight) {
@@ -214,10 +245,27 @@ public:
     virtual f32 kerningPair(u32 leftCp, u32 rightCp, TextFamily family, f32 size, Weight weight) {
         (void)leftCp; (void)rightCp; (void)family; (void)size; (void)weight; return 0.0f;
     }
+    virtual bool shapeLine(Str utf8, const TextStyle& style, f32 startX, std::vector<ShapedGlyph>& out, f32& outAdvance) {
+        (void)utf8; (void)style; (void)startX; (void)out; (void)outAdvance; return false;
+    }
     virtual bool loadFont(Str path, TextFamily slot) { (void)path; (void)slot; return false; }
     virtual bool loadFontFromMemory(Span<const u8> data, TextFamily slot) {
         (void)data; (void)slot; return false;
     }
+    virtual bool loadFontStyled(Str path, TextFamily slot, Weight weight, bool italic) {
+        (void)weight; (void)italic; return loadFont(path, slot);
+    }
+    virtual bool loadFontStyledFromMemory(Span<const u8> data, TextFamily slot, Weight weight, bool italic) {
+        (void)weight; (void)italic; return loadFontFromMemory(data, slot);
+    }
+    virtual bool loadFontFamily(Str familyName, TextFamily slot) {
+        (void)familyName; (void)slot; return false;
+    }
+    virtual bool addFallbackFont(Str path) { (void)path; return false; }
+    virtual bool addFallbackFontFromMemory(Span<const u8> data) { (void)data; return false; }
+    virtual void clearCustomFonts(TextFamily slot) { (void)slot; }
+    virtual void setRenderMode(FontRenderMode mode) { (void)mode; }
+    virtual FontRenderMode renderMode() const { return FontRenderMode::Auto; }
     virtual const u8* atlasData() const = 0;
     virtual u32 atlasWidth() const = 0;
     virtual u32 atlasHeight() const = 0;
@@ -230,10 +278,16 @@ public:
     virtual void clearAtlasDirty() = 0;
     virtual bool atlasWasReset() const = 0;
     virtual void clearAtlasReset() = 0;
+    virtual u32 atlasGeneration() const { return 0; }
     virtual const u8* colorAtlasData() const { return nullptr; }
     virtual u32 colorAtlasWidth() const { return 0; }
     virtual u32 colorAtlasHeight() const { return 0; }
     virtual bool colorAtlasDirty() const { return false; }
+    virtual bool colorAtlasDirtyRect(u32& x0, u32& y0, u32& x1, u32& y1) const {
+        if (!colorAtlasDirty()) return false;
+        x0 = 0; y0 = 0; x1 = colorAtlasWidth(); y1 = colorAtlasHeight();
+        return x1 > 0 && y1 > 0;
+    }
     virtual void clearColorAtlasDirty() {}
     virtual bool colorAtlasWasReset() const { return false; }
     virtual void clearColorAtlasReset() {}

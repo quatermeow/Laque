@@ -17,6 +17,7 @@ void NodeTree::reset() {
     count = 0;
     root = kInvalidIndex;
     stackTop = 0;
+    gridCache = nullptr;
     if (!nodes) {
         ensureCapacity(kInitialNodes);
     }
@@ -29,6 +30,7 @@ void NodeTree::release() {
     cap = 0;
     root = kInvalidIndex;
     stackTop = 0;
+    gridCache = nullptr;
 }
 
 bool NodeTree::ensureCapacity(u32 needed) {
@@ -53,10 +55,35 @@ u32 NodeTree::allocNode(Id id, NodeKind kind, const Style& style) {
     if (!ensureCapacity(count + 1u)) return kInvalidIndex;
     u32 idx = count++;
     LayoutNode& n = nodes[idx];
-    n = LayoutNode{};
     n.id = id;
     n.kind = kind;
     n.style = style;
+    n.textStyle = {};
+    n.text = {};
+    n.spans = {};
+    n.icon = Icon::None;
+    n.iconSize = 16.0f;
+    n.iconColor = Color::white();
+    n.customDrawIdx = kInvalidIndex;
+    n.parent = kInvalidIndex;
+    n.firstChild = kInvalidIndex;
+    n.lastChild = kInvalidIndex;
+    n.nextSibling = kInvalidIndex;
+    n.childCount = 0;
+    n.fitW = 0.0f;
+    n.fitH = 0.0f;
+    n.baseline = 0.0f;
+    n.measuredTextH = 0.0f;
+    n.measuredTextAsc = 0.0f;
+    n.rectX = 0.0f;
+    n.rectY = 0.0f;
+    n.rectW = 0.0f;
+    n.rectH = 0.0f;
+    n.contentW = 0.0f;
+    n.contentH = 0.0f;
+    n.scrollX = 0.0f;
+    n.scrollY = 0.0f;
+    n.wrapLine = 0;
     n.layer = style.layer;
     bool isPortal = (style.pos == Position::Absolute && style.layer >= 2 &&
                      root != kInvalidIndex && stackTop > 0 &&

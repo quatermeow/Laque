@@ -1,17 +1,36 @@
 #include <geom.h>
+#include <cstring>
 
 namespace laque {
 
 namespace {
 
 f32 srgbToLinear(f32 c) {
-    return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
+    if (c <= 0.04045f) return c * (1.0f / 12.92f);
+    return c * (c * (c * 0.305306011f + 0.682171111f) + 0.012522878f);
 }
 
 f32 linearToSrgb(f32 c) {
     if (c <= 0.0f) return 0.0f;
     if (c >= 1.0f) return 1.0f;
-    return c <= 0.0031308f ? c * 12.92f : 1.055f * std::pow(c, 1.0f / 2.4f) - 0.055f;
+    if (c <= 0.0031308f) return c * 12.92f;
+    f32 s1 = std::sqrt(c);
+    f32 s2 = std::sqrt(s1);
+    f32 s3 = std::sqrt(s2);
+    return clampf(0.662002687f * s1 + 0.684122060f * s2 - 0.323583601f * s3 - 0.022541147f * c, 0.0f, 1.0f);
+}
+
+f32 fastCbrt(f32 x) {
+    if (x == 0.0f) return 0.0f;
+    f32 ax = x < 0.0f ? -x : x;
+    u32 bits = 0;
+    std::memcpy(&bits, &ax, 4);
+    bits = bits / 3u + 0x2a5137a0u;
+    f32 y = 0.0f;
+    std::memcpy(&y, &bits, 4);
+    f32 y3 = y * y * y;
+    y = y * (y3 + 2.0f * ax) / (2.0f * y3 + ax);
+    return x < 0.0f ? -y : y;
 }
 
 struct Lab {
@@ -29,9 +48,9 @@ Lab rgbToOklab(Color c) {
     f32 m = 0.2119034982f * r + 0.6806995451f * g + 0.1073969566f * b;
     f32 s = 0.0883024619f * r + 0.2817188376f * g + 0.6299787005f * b;
 
-    f32 l3 = std::cbrt(l);
-    f32 m3 = std::cbrt(m);
-    f32 s3 = std::cbrt(s);
+    f32 l3 = fastCbrt(l);
+    f32 m3 = fastCbrt(m);
+    f32 s3 = fastCbrt(s);
 
     return {
         0.2104542553f * l3 + 0.7936177850f * m3 - 0.0040720468f * s3,
@@ -78,9 +97,12 @@ f32 evalEase(Ease e, f32 t) {
         return 1.0f - inv * inv * inv;
     }
     case Ease::OutExpo:
-        return t >= 1.0f ? 1.0f : 1.0f - std::pow(2.0f, -10.0f * t);
-    case Ease::InOutCubic:
-        return t < 0.5f ? 4.0f * t * t * t : 1.0f - std::pow(-2.0f * t + 2.0f, 3.0f) * 0.5f;
+        return t >= 1.0f ? 1.0f : 1.0f - std::exp2(-10.0f * t);
+    case Ease::InOutCubic: {
+        if (t < 0.5f) return 4.0f * t * t * t;
+        f32 inv = -2.0f * t + 2.0f;
+        return 1.0f - inv * inv * inv * 0.5f;
+    }
     case Ease::OutBack: {
         constexpr f32 c1 = 1.70158f;
         constexpr f32 c3 = c1 + 1.0f;

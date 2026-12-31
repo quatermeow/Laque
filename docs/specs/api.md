@@ -2,7 +2,7 @@
 
 <h1>API Reference</h1>
 
-<p>Public headers, <code>Style</code>, <code>Context</code>, shortcuts, accessibility, persistence, C ABI, and embedding for <strong>Laque v0.6</strong>.</p>
+<p>Public headers, <code>Style</code>, <code>Context</code>, shortcuts, accessibility, persistence, C ABI, and embedding for <strong>Laque v0.7</strong>.</p>
 
 <p>
   <a href="../../README.md">← README</a> &nbsp;·&nbsp;

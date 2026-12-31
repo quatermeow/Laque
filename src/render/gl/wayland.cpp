@@ -2,6 +2,8 @@
 
 #include "platform/linux/platform.h"
 #include "render/core/plan.h"
+#include "render/core/shaderx.h"
+#include "render/gl/fxshaders.h"
 #include "render/gl/shaders.h"
 #include "render/png.h"
 #include "render/registry.h"
@@ -109,6 +111,7 @@ struct WaylandGLApi {
     void (*uni1i)(GLint, GLint) = nullptr;
     void (*uni1f)(GLint, f32) = nullptr;
     void (*uni2f)(GLint, f32, f32) = nullptr;
+    void (*uni4f)(GLint, f32, f32, f32, f32) = nullptr;
     void (*drawArrays)(GLenum, GLint, GLsizei) = nullptr;
     void (*genTex)(GLsizei, GLuint*) = nullptr;
     void (*bindTex)(GLenum, GLuint) = nullptr;
@@ -156,20 +159,15 @@ struct WaylandGLApi {
             fn = reinterpret_cast<std::remove_reference_t<decltype(fn)>>(p);
             return fn != nullptr;
         };
-        return g(viewport, "glViewport") && g(clearColor, "glClearColor") && g(clear, "glClear") &&
-               g(enable, "glEnable") && g(blendFunc, "glBlendFunc") &&
+        return g(viewport, "glViewport") && g(clearColor, "glClearColor") && g(clear, "glClear") && g(enable, "glEnable") && g(blendFunc, "glBlendFunc") &&
                g(genVAOs, "glGenVertexArrays") && g(bindVAO, "glBindVertexArray") && g(deleteVAOs, "glDeleteVertexArrays") &&
                g(genBufs, "glGenBuffers") && g(bindBuf, "glBindBuffer") && g(bufData, "glBufferData") && g(deleteBufs, "glDeleteBuffers") &&
                g(enableAttr, "glEnableVertexAttribArray") && g(attrPtr, "glVertexAttribPointer") &&
-               g(createShader, "glCreateShader") && g(shaderSrc, "glShaderSource") && g(compileShader, "glCompileShader") &&
-               g(getShaderiv, "glGetShaderiv") && g(deleteShader, "glDeleteShader") &&
-               g(createProg, "glCreateProgram") && g(attachShader, "glAttachShader") && g(linkProg, "glLinkProgram") &&
-               g(getProgiv, "glGetProgramiv") && g(useProg, "glUseProgram") && g(deleteProg, "glDeleteProgram") &&
-               g(getUniLoc, "glGetUniformLocation") && g(uni1i, "glUniform1i") && g(uni1f, "glUniform1f") && g(uni2f, "glUniform2f") &&
-               g(drawArrays, "glDrawArrays") && g(genTex, "glGenTextures") && g(bindTex, "glBindTexture") &&
-               g(deleteTex, "glDeleteTextures") && g(activeTex, "glActiveTexture") && g(pixelStorei, "glPixelStorei") &&
-               g(texParami, "glTexParameteri") && g(texImage2D, "glTexImage2D") && g(texSubImage2D, "glTexSubImage2D") &&
-               g(readPixels, "glReadPixels");
+               g(createShader, "glCreateShader") && g(shaderSrc, "glShaderSource") && g(compileShader, "glCompileShader") && g(getShaderiv, "glGetShaderiv") && g(deleteShader, "glDeleteShader") &&
+               g(createProg, "glCreateProgram") && g(attachShader, "glAttachShader") && g(linkProg, "glLinkProgram") && g(getProgiv, "glGetProgramiv") && g(useProg, "glUseProgram") && g(deleteProg, "glDeleteProgram") &&
+               g(getUniLoc, "glGetUniformLocation") && g(uni1i, "glUniform1i") && g(uni1f, "glUniform1f") && g(uni2f, "glUniform2f") && g(uni4f, "glUniform4f") &&
+               g(drawArrays, "glDrawArrays") && g(genTex, "glGenTextures") && g(bindTex, "glBindTexture") && g(deleteTex, "glDeleteTextures") && g(activeTex, "glActiveTexture") &&
+               g(pixelStorei, "glPixelStorei") && g(texParami, "glTexParameteri") && g(texImage2D, "glTexImage2D") && g(texSubImage2D, "glTexSubImage2D") && g(readPixels, "glReadPixels");
     }
 
     GLuint compile(const char* vsSrc, const char* fsSrc) const {
@@ -242,13 +240,14 @@ public:
         if (m_eglDpy && m_surf && m_ctx) m_gl.eglMakeCurrent(m_eglDpy, m_surf, m_surf, m_ctx);
         for (auto& t : m_tex) if (t.id) m_gl.deleteTex(1, &t.id);
         m_tex.clear();
+        for (GLuint p : m_fxProgs) if (p) m_gl.deleteProg(p);
+        m_fxProgs.clear();
         if (m_atlas) { m_gl.deleteTex(1, &m_atlas); m_atlas = 0; }
-        if (m_qVbo) { m_gl.deleteBufs(1, &m_qVbo); m_qVbo = 0; } if (m_qVao) { m_gl.deleteVAOs(1, &m_qVao); m_qVao = 0; }
-        if (m_gVbo) { m_gl.deleteBufs(1, &m_gVbo); m_gVbo = 0; } if (m_gVao) { m_gl.deleteVAOs(1, &m_gVao); m_gVao = 0; }
-        if (m_tVbo) { m_gl.deleteBufs(1, &m_tVbo); m_tVbo = 0; } if (m_tVao) { m_gl.deleteVAOs(1, &m_tVao); m_tVao = 0; }
-        if (m_qProg) { m_gl.deleteProg(m_qProg); m_qProg = 0; }
-        if (m_gProg) { m_gl.deleteProg(m_gProg); m_gProg = 0; }
-        if (m_tProg) { m_gl.deleteProg(m_tProg); m_tProg = 0; }
+        auto db = [&](GLuint& b) { if (b) { m_gl.deleteBufs(1, &b); b = 0; } };
+        auto dv = [&](GLuint& v) { if (v) { m_gl.deleteVAOs(1, &v); v = 0; } };
+        auto dp = [&](GLuint& p) { if (p) { m_gl.deleteProg(p); p = 0; } };
+        db(m_qVbo); dv(m_qVao); db(m_gVbo); dv(m_gVao); db(m_tVbo); dv(m_tVao);
+        dp(m_qProg); dp(m_gProg); dp(m_tProg);
         if (m_eglDpy) {
             m_gl.eglMakeCurrent(m_eglDpy, nullptr, nullptr, nullptr);
             if (m_surf) { m_gl.eglDestroySurface(m_eglDpy, m_surf); m_surf = nullptr; }
@@ -307,6 +306,8 @@ public:
                 m_gl.uni1f(m_gl.getUniLoc(m_tProg, "uDpi"), dpi);
                 m_gl.bindVAO(m_tVao);
                 m_gl.drawArrays(kTris, static_cast<GLint>(cmd.offset), static_cast<GLsizei>(cmd.count));
+            } else if (cmd.kind == CmdKind::Shader && cmd.offset < list.shaderCallCount) {
+                drawFx(list, list.shaderCalls[cmd.offset], logW, logH, dpi);
             }
         }
     }
@@ -363,8 +364,57 @@ public:
         if (tex == kNoTexture || tex > m_tex.size() || !m_tex[tex - 1].id) return;
         m_gl.deleteTex(1, &m_tex[tex - 1].id); m_tex[tex - 1] = {};
     }
+    TextureId createTextureFloat(u32 w, u32 h, const f32* rgba) override {
+        if (!rgba || w == 0 || h == 0) return kNoTexture;
+        if (m_eglDpy && m_surf && m_ctx) m_gl.eglMakeCurrent(m_eglDpy, m_surf, m_surf, m_ctx);
+        GLuint id = 0; m_gl.genTex(1, &id); m_gl.bindTex(kTex2D, id);
+        m_gl.texParami(kTex2D, kMinF, 0x2600); m_gl.texParami(kTex2D, kMagF, 0x2600);
+        m_gl.texParami(kTex2D, kWrapS, kClamp); m_gl.texParami(kTex2D, kWrapT, kClamp);
+        m_gl.texImage2D(kTex2D, 0, 0x8814, static_cast<GLsizei>(w), static_cast<GLsizei>(h), 0, kRgba, kFloat, rgba);
+        m_tex.push_back({ id, w, h }); return static_cast<TextureId>(m_tex.size());
+    }
+    bool updateTextureFloat(TextureId tex, u32 w, u32 h, const f32* rgba) override {
+        if (tex == kNoTexture || tex > m_tex.size() || !m_tex[tex - 1].id || !rgba) return false;
+        if (m_eglDpy && m_surf && m_ctx) m_gl.eglMakeCurrent(m_eglDpy, m_surf, m_surf, m_ctx);
+        m_gl.bindTex(kTex2D, m_tex[tex - 1].id);
+        m_gl.texSubImage2D(kTex2D, 0, 0, 0, static_cast<GLsizei>(w), static_cast<GLsizei>(h), kRgba, kFloat, rgba);
+        return true;
+    }
+    ShaderId createShader(Str src, Str) override { return createShaderGlsl(src); }
+    ShaderId createShaderGlsl(Str src) override {
+        if (!m_eglDpy || !m_surf || !m_ctx || src.empty()) return kNoShader;
+        m_gl.eglMakeCurrent(m_eglDpy, m_surf, m_surf, m_ctx);
+        std::string full = rcore::buildFxProgram(src, rcore::FxTarget::Glsl330);
+        GLuint p = m_gl.compile(glapi::kFxVS, full.c_str());
+        if (!p) return kNoShader;
+        m_fxProgs.push_back(p); return static_cast<ShaderId>(m_fxProgs.size());
+    }
+    ShaderId createShaderBuiltin(u32 id) override { return id < 7u ? createShaderGlsl(glapi::kFxBodiesGL[id]) : kNoShader; }
+    void destroyShader(ShaderId sh) override {
+        if (sh == kNoShader || sh > m_fxProgs.size() || !m_fxProgs[sh - 1]) return;
+        m_gl.deleteProg(m_fxProgs[sh - 1]); m_fxProgs[sh - 1] = 0;
+    }
 
 private:
+    void drawFx(const DrawList& list, const ShaderCall& sc, f32 logW, f32 logH, f32 dpi) {
+        if (sc.shader == kNoShader || sc.shader > m_fxProgs.size() || !m_fxProgs[sc.shader - 1]) return;
+        GLuint p = m_fxProgs[sc.shader - 1]; m_gl.useProg(p);
+        m_gl.uni2f(m_gl.getUniLoc(p, "uView"), logW, logH); m_gl.uni1f(m_gl.getUniLoc(p, "uDpi"), dpi);
+        m_gl.uni1f(m_gl.getUniLoc(p, "uTime"), list.time); m_gl.uni2f(m_gl.getUniLoc(p, "uMouse"), list.mouse.x, list.mouse.y);
+        m_gl.uni4f(m_gl.getUniLoc(p, "uRect"), sc.rect.x, sc.rect.y, sc.rect.w, sc.rect.h);
+        m_gl.uni4f(m_gl.getUniLoc(p, "uClip"), sc.clip.x, sc.clip.y, sc.clip.w, sc.clip.h);
+        m_gl.uni4f(m_gl.getUniLoc(p, "uClipRad"), sc.clipRad.x, sc.clipRad.y, sc.clipRad.z, sc.clipRad.w);
+        m_gl.uni4f(m_gl.getUniLoc(p, "uRad"), sc.radius.x, sc.radius.y, sc.radius.z, sc.radius.w);
+        m_gl.uni4f(m_gl.getUniLoc(p, "uMeta"), sc.opacity, sc.emissive, 0.0f, 0.0f);
+        m_gl.uni4f(m_gl.getUniLoc(p, "sP0"), sc.params.p0.x, sc.params.p0.y, sc.params.p0.z, sc.params.p0.w);
+        m_gl.uni4f(m_gl.getUniLoc(p, "sP1"), sc.params.p1.x, sc.params.p1.y, sc.params.p1.z, sc.params.p1.w);
+        m_gl.uni4f(m_gl.getUniLoc(p, "sP2"), sc.params.p2.x, sc.params.p2.y, sc.params.p2.z, sc.params.p2.w);
+        m_gl.uni4f(m_gl.getUniLoc(p, "sP3"), sc.params.p3.x, sc.params.p3.y, sc.params.p3.z, sc.params.p3.w);
+        m_gl.activeTex(kTex0 + 2);
+        m_gl.bindTex(kTex2D, (sc.texId != kNoTexture && sc.texId <= m_tex.size()) ? m_tex[sc.texId - 1].id : 0);
+        m_gl.uni1i(m_gl.getUniLoc(p, "gImage"), 2);
+        m_gl.bindVAO(m_qVao); m_gl.drawArrays(kTris, 0, 6); m_gl.activeTex(kTex0);
+    }
     void pack(const DrawList& list) {
         rcore::LayerOpTable ops;
         rcore::resolveLayerOpacities(list, ops);
@@ -432,6 +482,7 @@ private:
     GLuint m_atlas = 0;
     u32 m_atlasW = 0, m_atlasH = 0;
     std::vector<WlTex> m_tex;
+    std::vector<GLuint> m_fxProgs;
     std::vector<WlQuadV> m_qV;
     std::vector<WlGlyphV> m_gV;
     std::vector<WlTriV> m_tV;

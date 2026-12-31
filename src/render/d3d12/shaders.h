@@ -62,7 +62,7 @@ inline void buildVerts(const DrawList& list, std::vector<D12Vert>& out) {
                 for (int t = 0; t < 6; ++t) {
                     out.push_back({ g.x + uvs[t][0] * g.w, g.y + uvs[t][1] * g.h, r, gg, b, a, 0,0,0,0, 0,0,0,0,
                         0,0,0,0, lerpf(g.u0, g.u1, uvs[t][0]), lerpf(g.v0, g.v1, uvs[t][1]), 0,0,
-                        0,0,0,0, g.clipX, g.clipY, g.clipW, g.clipH, g.clipRadTL, g.clipRadTR, g.clipRadBR, g.clipRadBL, 2.0f, 1.0f, 0.0f, 0.0f });
+                        0,0,0,0, g.clipX, g.clipY, g.clipW, g.clipH, g.clipRadTL, g.clipRadTR, g.clipRadBR, g.clipRadBL, 2.0f, 1.0f, g.gammaBoost, 0.0f });
                 }
             }
         } else if (cmd.kind == CmdKind::Tris) {
@@ -158,6 +158,8 @@ float4 psMain(PSIn i) : SV_Target {
 
     if (mode > 1.5 && mode < 2.5) {
         float cov = gAtlas.Sample(gLinear, i.rad.xy);
+        float gb = max(i.meta.z, 0.25);
+        cov = pow(max(cov, 0.0), 1.0 / gb);
         float a = cov * i.col0.a * cm;
         return float4(srgbToLin(i.col0.rgb) * a, a);
     }

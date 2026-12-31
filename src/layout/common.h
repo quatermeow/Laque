@@ -113,6 +113,7 @@ struct FlexRange {
 };
 
 void collectFlow(const NodeTree& tree, u32 parentIdx, u32* out, u32& count);
+u32* collectFlowArena(const NodeTree& tree, u32 parentIdx, u32* stackBuf, u32 stackCap, Arena& arena, u32& outCount);
 u32 countFlowChildren(const NodeTree& tree, u32 parentIdx);
 void computeJustify(Justify j, f32 freeSpace, u32 count, f32 baseGap, f32& startOff, f32& stepGap);
 void computeAlignContent(AlignContent ac, f32 freeSpace, u32 lineCount, f32 baseGap, f32& startOff, f32& stepGap, f32& extraLine);

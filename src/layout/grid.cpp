@@ -18,6 +18,8 @@ struct GridPlan {
     u32 itemCount = 0;
     u32 numCols = 1;
     u32 numRows = 1;
+    bool hasColSpan = false;
+    bool hasRowSpan = false;
     f32* colW = nullptr;
     f32* rowH = nullptr;
 };
@@ -53,16 +55,42 @@ u32 resolveNumCols(const Style& st, f32 innerW, u32 flowCount) {
     return flowCount > 0 ? flowCount : 1;
 }
 
+struct GridPlanCacheEntry {
+    u32 parentIdx = kInvalidIndex;
+    f32 innerW = -1.0f;
+    bool widthDep = false;
+    GridPlan plan{};
+};
+
+struct GridPlanCache {
+    static constexpr u32 kSlots = 16;
+    GridPlanCacheEntry entries[kSlots] = {};
+    u32 cursor = 0;
+};
+
 GridPlan buildGridPlan(NodeTree& tree, Arena& arena, u32 parentIdx, f32 innerW) {
-    GridPlan gp{};
     const LayoutNode& n = tree.get(parentIdx);
     const Style& st = n.style;
-    u32 flowCount = countFlowChildren(tree, parentIdx);
-    if (flowCount == 0) return gp;
+    bool widthDep = !(st.colTrackCount > 0 && st.colTracks) && (st.gridCols == 0) && (st.gridMinColW > 1.0f);
+    if (!tree.gridCache) {
+        GridPlanCache* nc = arena.make<GridPlanCache>();
+        tree.gridCache = nc;
+    }
+    GridPlanCache* cache = static_cast<GridPlanCache*>(tree.gridCache);
+    for (u32 i = 0; i < GridPlanCache::kSlots; ++i) {
+        const GridPlanCacheEntry& e = cache->entries[i];
+        if (e.parentIdx == parentIdx && (!widthDep || std::fabs(e.innerW - innerW) < 0.01f)) {
+            return e.plan;
+        }
+    }
+    GridPlan gp{};
+    if (n.childCount == 0) return gp;
 
-    u32* flow = arena.allocArray<u32>(flowCount);
+    constexpr u32 kStack = 64;
+    u32 flowStack[kStack];
     u32 actual = 0;
-    collectFlow(tree, parentIdx, flow, actual);
+    u32* flow = collectFlowArena(tree, parentIdx, flowStack, kStack, arena, actual);
+    if (actual == 0) return gp;
     gp.itemCount = actual;
     gp.items = arena.allocArray<GridItem>(actual);
 
@@ -70,10 +98,15 @@ GridPlan buildGridPlan(NodeTree& tree, Arena& arena, u32 parentIdx, f32 innerW) 
     u32 maxRows = st.rowTrackCount > 0 && st.rowTracks ? st.rowTrackCount : (st.gridRows > 0 ? st.gridRows : 0);
 
     u32 totalCells = 0;
+    bool hasExplicit = false;
+    bool hasRowSpan = false;
     for (u32 i = 0; i < actual; ++i) {
         const Style& cs = tree.get(flow[i]).style;
         u32 csSpan = cs.colSpan > 0 ? cs.colSpan : 1;
         u32 rsSpan = cs.rowSpan > 0 ? cs.rowSpan : 1;
+        if (cs.colStart > 0 || cs.rowStart > 0) hasExplicit = true;
+        if (csSpan > 1) gp.hasColSpan = true;
+        if (rsSpan > 1) { hasRowSpan = true; gp.hasRowSpan = true; }
         if (cs.colStart > 0) {
             u32 needC = static_cast<u32>(cs.colStart - 1) + csSpan;
             if (needC > maxCols) maxCols = needC;
@@ -85,6 +118,27 @@ GridPlan buildGridPlan(NodeTree& tree, Arena& arena, u32 parentIdx, f32 innerW) 
         totalCells += csSpan * rsSpan;
     }
     if (maxCols < 1) maxCols = 1;
+    bool colFlow = st.gridFlow == GridAutoFlow::Col;
+
+    if (!hasExplicit && !hasRowSpan && !colFlow) {
+        u32 usedRows = st.rowTrackCount > 0 && st.rowTracks ? st.rowTrackCount : (st.gridRows > 0 ? st.gridRows : 1);
+        u32 curR = 0, curC = 0;
+        for (u32 i = 0; i < actual; ++i) {
+            const Style& cs = tree.get(flow[i]).style;
+            u32 cSpan = cs.colSpan > 0 ? cs.colSpan : 1;
+            if (cSpan > maxCols) cSpan = maxCols;
+            if (curC + cSpan > maxCols) { curC = 0; ++curR; }
+            gp.items[i] = { flow[i], curC, curR, cSpan, 1 };
+            if (curR + 1 > usedRows) usedRows = curR + 1;
+            curC += cSpan;
+        }
+        gp.numCols = maxCols;
+        gp.numRows = usedRows;
+        cache->entries[cache->cursor] = { parentIdx, innerW, widthDep, gp };
+        cache->cursor = (cache->cursor + 1u) & (GridPlanCache::kSlots - 1u);
+        return gp;
+    }
+
     u32 estRows = (totalCells + maxCols - 1) / maxCols + actual;
     if (maxRows < estRows) maxRows = estRows;
     if (maxRows < 1) maxRows = 1;
@@ -112,7 +166,6 @@ GridPlan buildGridPlan(NodeTree& tree, Arena& arena, u32 parentIdx, f32 innerW) 
     }
 
     u32 curR = 0, curC = 0;
-    bool colFlow = st.gridFlow == GridAutoFlow::Col;
     u32 rowCapForCol = st.rowTrackCount > 0 ? st.rowTrackCount : (st.gridRows > 0 ? st.gridRows : 1);
     for (u32 i = 0; i < actual; ++i) {
         const Style& cs = tree.get(gp.items[i].node).style;
@@ -164,6 +217,8 @@ GridPlan buildGridPlan(NodeTree& tree, Arena& arena, u32 parentIdx, f32 innerW) 
 
     gp.numCols = usedCols;
     gp.numRows = usedRows;
+    cache->entries[cache->cursor] = { parentIdx, innerW, widthDep, gp };
+    cache->cursor = (cache->cursor + 1u) & (GridPlanCache::kSlots - 1u);
     return gp;
 }
 
@@ -175,9 +230,13 @@ GridTrack trackAt(const GridTrack* arr, u8 count, u32 idx) {
 void resolveTracks(NodeTree& tree, Arena& arena, const GridPlan& gp, bool isCols, const GridTrack* spec, u8 specCount, f32 avail, f32 gap, f32* outSizes) {
     u32 n = isCols ? gp.numCols : gp.numRows;
     if (n == 0) return;
-    bool* isFr = arena.allocArray<bool>(n);
-    f32* frWt = arena.allocArray<f32>(n);
-    f32* maxCap = arena.allocArray<f32>(n);
+    constexpr u32 kStack = 32;
+    bool isFrStack[kStack];
+    f32 frWtStack[kStack];
+    f32 maxCapStack[kStack];
+    bool* isFr = n <= kStack ? isFrStack : arena.allocArray<bool>(n);
+    f32* frWt = n <= kStack ? frWtStack : arena.allocArray<f32>(n);
+    f32* maxCap = n <= kStack ? maxCapStack : arena.allocArray<f32>(n);
     for (u32 i = 0; i < n; ++i) {
         GridTrack tr = spec && specCount > 0 ? trackAt(spec, specCount, i) : (isCols ? GridTrack::fr(1.0f) : GridTrack::autoTrack());
         outSizes[i] = 0.0f;
@@ -220,29 +279,31 @@ void resolveTracks(NodeTree& tree, Arena& arena, const GridPlan& gp, bool isCols
         }
     }
 
-    for (u32 k = 0; k < gp.itemCount; ++k) {
-        const GridItem& it = gp.items[k];
-        u32 start = isCols ? it.col : it.row;
-        u32 span = isCols ? it.cSpan : it.rSpan;
-        if (span <= 1) continue;
-        const LayoutNode& ch = tree.get(it.node);
-        f32 sz = isCols
-            ? (ch.style.w.kind == SizeKind::Px ? ch.style.w.value : ch.fitW) + ch.style.margin.horiz()
-            : (ch.style.h.kind == SizeKind::Px ? ch.style.h.value : ch.fitH) + ch.style.margin.vert();
-        f32 cur = gap * static_cast<f32>(span - 1);
-        u32 autoCnt = 0;
-        for (u32 j = start; j < start + span && j < n; ++j) {
-            cur += outSizes[j];
-            if (!isFr[j]) {
-                GridTrack tr = spec && specCount > 0 ? trackAt(spec, specCount, j) : (isCols ? GridTrack::fr(1.0f) : GridTrack::autoTrack());
-                if (tr.kind == TrackKind::Auto) ++autoCnt;
-            }
-        }
-        if (sz > cur && autoCnt > 0) {
-            f32 add = (sz - cur) / static_cast<f32>(autoCnt);
+    if (isCols ? gp.hasColSpan : gp.hasRowSpan) {
+        for (u32 k = 0; k < gp.itemCount; ++k) {
+            const GridItem& it = gp.items[k];
+            u32 start = isCols ? it.col : it.row;
+            u32 span = isCols ? it.cSpan : it.rSpan;
+            if (span <= 1) continue;
+            const LayoutNode& ch = tree.get(it.node);
+            f32 sz = isCols
+                ? (ch.style.w.kind == SizeKind::Px ? ch.style.w.value : ch.fitW) + ch.style.margin.horiz()
+                : (ch.style.h.kind == SizeKind::Px ? ch.style.h.value : ch.fitH) + ch.style.margin.vert();
+            f32 cur = gap * static_cast<f32>(span - 1);
+            u32 autoCnt = 0;
             for (u32 j = start; j < start + span && j < n; ++j) {
-                GridTrack tr = spec && specCount > 0 ? trackAt(spec, specCount, j) : (isCols ? GridTrack::fr(1.0f) : GridTrack::autoTrack());
-                if (tr.kind == TrackKind::Auto) outSizes[j] += add;
+                cur += outSizes[j];
+                if (!isFr[j]) {
+                    GridTrack tr = spec && specCount > 0 ? trackAt(spec, specCount, j) : (isCols ? GridTrack::fr(1.0f) : GridTrack::autoTrack());
+                    if (tr.kind == TrackKind::Auto) ++autoCnt;
+                }
+            }
+            if (sz > cur && autoCnt > 0) {
+                f32 add = (sz - cur) / static_cast<f32>(autoCnt);
+                for (u32 j = start; j < start + span && j < n; ++j) {
+                    GridTrack tr = spec && specCount > 0 ? trackAt(spec, specCount, j) : (isCols ? GridTrack::fr(1.0f) : GridTrack::autoTrack());
+                    if (tr.kind == TrackKind::Auto) outSizes[j] += add;
+                }
             }
         }
     }

@@ -1,3 +1,4 @@
+#include "render/core/shaderx.h"
 #include "render/d3d9/internal.h"
 #include <d3dcompiler.h>
 #include <algorithm>
@@ -216,9 +217,7 @@ void releaseD9Fx(D9State& st) {
 ShaderId createD9Shader(D9State& st, Str hlslPixelSrc, Str entry) {
     st.lastShaderError.clear();
     if (!st.dev || hlslPixelSrc.empty()) return kNoShader;
-    std::string full(kPrelude9);
-    full.append("\n");
-    full.append(hlslPixelSrc);
+    std::string full = rcore::buildFxProgram(hlslPixelSrc, rcore::FxTarget::Hlsl3);
     std::string ep = entry.empty() || entry == "psMain" ? std::string("main") : std::string(entry);
     ID3DBlob* code = nullptr; ID3DBlob* err = nullptr;
     HRESULT hr = D3DCompile(full.data(), full.size(), nullptr, nullptr, nullptr, ep.c_str(), "ps_3_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &err);

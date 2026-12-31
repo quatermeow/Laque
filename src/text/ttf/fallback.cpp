@@ -1,18 +1,17 @@
 #include "text/ttf/fallback.h"
 #include <algorithm>
+#include <cctype>
+#include <cstdlib>
+#include <filesystem>
 #include <fstream>
 
 namespace laque::ttf {
 
 namespace {
 
-constexpr u8 kIdSans = 0;
-constexpr u8 kIdSansBold = 1;
-constexpr u8 kIdSansItalic = 2;
-constexpr u8 kIdMono = 3;
-constexpr u8 kIdMonoBold = 4;
-constexpr u8 kIdFallbackBase = 5;
-constexpr size_t kMaxFallbacks = 26;
+constexpr u8 kIdFallbackBase = 8;
+constexpr size_t kMaxFallbacks = 48;
+constexpr std::streamoff kMaxFontBytes = 256ll * 1024ll * 1024ll;
 
 static const char* const kSansRegular[] = {
     "/system/fonts/Roboto-Regular.ttf",
@@ -57,6 +56,19 @@ static const char* const kSansItalic[] = {
     "C:/Windows/Fonts/ariali.ttf",
 };
 
+static const char* const kSansBoldItalic[] = {
+    "/system/fonts/Roboto-BoldItalic.ttf",
+    "/system/fonts/NotoSans-BoldItalic.ttf",
+    "/System/Library/Fonts/Supplemental/Arial Bold Italic.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans-BoldOblique.ttf",
+    "/usr/share/fonts/truetype/noto/NotoSans-BoldItalic.ttf",
+    "/usr/share/fonts/truetype/liberation/LiberationSans-BoldItalic.ttf",
+    "/usr/share/fonts/truetype/ubuntu/Ubuntu-BI.ttf",
+    "/usr/share/fonts/TTF/DejaVuSans-BoldOblique.ttf",
+    "C:/Windows/Fonts/segoeuiz.ttf",
+    "C:/Windows/Fonts/arialbi.ttf",
+};
+
 static const char* const kMonoRegular[] = {
     "/system/fonts/DroidSansMono.ttf",
     "/system/fonts/RobotoMono-Regular.ttf",
@@ -78,10 +90,30 @@ static const char* const kMonoBold[] = {
     "C:/Windows/Fonts/consolab.ttf",
 };
 
+static const char* const kMonoItalic[] = {
+    "/system/fonts/RobotoMono-Italic.ttf",
+    "/System/Library/Fonts/Supplemental/Courier New Italic.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Oblique.ttf",
+    "/usr/share/fonts/truetype/liberation/LiberationMono-Italic.ttf",
+    "/usr/share/fonts/TTF/DejaVuSansMono-Oblique.ttf",
+    "C:/Windows/Fonts/consolai.ttf",
+};
+
+static const char* const kMonoBoldItalic[] = {
+    "/system/fonts/RobotoMono-BoldItalic.ttf",
+    "/System/Library/Fonts/Supplemental/Courier New Bold Italic.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-BoldOblique.ttf",
+    "/usr/share/fonts/truetype/liberation/LiberationMono-BoldItalic.ttf",
+    "/usr/share/fonts/TTF/DejaVuSansMono-BoldOblique.ttf",
+    "C:/Windows/Fonts/consolaz.ttf",
+};
+
 static const char* const kFallbackCandidates[] = {
     "/system/fonts/NotoColorEmoji.ttf",
     "/system/fonts/NotoSansArabic-Regular.ttf",
     "/system/fonts/NotoSansHebrew-Regular.ttf",
+    "/system/fonts/NotoSansDevanagari-Regular.ttf",
+    "/system/fonts/NotoSansThai-Regular.ttf",
     "/system/fonts/NotoSansSymbols-Regular.ttf",
     "/system/fonts/NotoSansSymbols2-Regular.ttf",
     "/system/fonts/NotoSansCJK-Regular.ttc",
@@ -102,125 +134,58 @@ static const char* const kFallbackCandidates[] = {
     "C:/Windows/Fonts/tahoma.ttf",
     "C:/Windows/Fonts/msyh.ttc",
     "C:/Windows/Fonts/malgun.ttf",
+    "C:/Windows/Fonts/YuGothR.ttc",
 };
 
-u32 decodeNextUtf8(const char*& p, const char* end) {
-    unsigned char b0 = static_cast<unsigned char>(*p++);
-    if (b0 < 0x80) return b0;
-    if ((b0 & 0xE0) == 0xC0 && p < end) {
-        return ((b0 & 0x1Fu) << 6) | (static_cast<unsigned char>(*p++) & 0x3Fu);
-    }
-    if ((b0 & 0xF0) == 0xE0 && p + 1 < end) {
-        u32 b1 = static_cast<unsigned char>(*p++);
-        u32 b2 = static_cast<unsigned char>(*p++);
-        return ((b0 & 0x0Fu) << 12) | ((b1 & 0x3Fu) << 6) | (b2 & 0x3Fu);
-    }
-    if ((b0 & 0xF8) == 0xF0 && p + 2 < end) {
-        u32 b1 = static_cast<unsigned char>(*p++);
-        u32 b2 = static_cast<unsigned char>(*p++);
-        u32 b3 = static_cast<unsigned char>(*p++);
-        return ((b0 & 0x07u) << 18) | ((b1 & 0x3Fu) << 12) | ((b2 & 0x3Fu) << 6) | (b3 & 0x3Fu);
-    }
-    return b0;
+std::string lowerAscii(Str s) {
+    std::string out(s);
+    for (char& ch : out) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    return out;
 }
 
+bool hasFontExtension(const std::filesystem::path& p) {
+    std::string ext = lowerAscii(p.extension().string());
+    return ext == ".ttf" || ext == ".otf" || ext == ".ttc" || ext == ".otc";
 }
 
-bool isRtlCodepoint(u32 cp) {
-    return (cp >= 0x0590u && cp <= 0x08FFu) ||
-           (cp >= 0xFB1Du && cp <= 0xFDFFu) ||
-           (cp >= 0xFE70u && cp <= 0xFEFFu) ||
-           (cp >= 0x1EE00u && cp <= 0x1EEFFu);
+void collectSystemFontDirs(std::vector<std::string>& outDirs) {
+#if defined(_WIN32)
+    outDirs.emplace_back("C:/Windows/Fonts");
+    char localBuf[512] = {};
+    size_t len = 0;
+    if (getenv_s(&len, localBuf, sizeof(localBuf), "LOCALAPPDATA") == 0 && len > 1) {
+        outDirs.emplace_back(std::string(localBuf) + "/Microsoft/Windows/Fonts");
+    }
+#elif defined(__APPLE__)
+    outDirs.emplace_back("/System/Library/Fonts");
+    outDirs.emplace_back("/System/Library/Fonts/Supplemental");
+    outDirs.emplace_back("/Library/Fonts");
+    if (const char* home = std::getenv("HOME")) {
+        outDirs.emplace_back(std::string(home) + "/Library/Fonts");
+    }
+#elif defined(__ANDROID__)
+    outDirs.emplace_back("/system/fonts");
+#else
+    outDirs.emplace_back("/usr/share/fonts");
+    outDirs.emplace_back("/usr/local/share/fonts");
+    if (const char* home = std::getenv("HOME")) {
+        outDirs.emplace_back(std::string(home) + "/.local/share/fonts");
+        outDirs.emplace_back(std::string(home) + "/.fonts");
+    }
+#endif
 }
 
-bool isAsciiDigit(u32 cp) {
-    return cp >= '0' && cp <= '9';
+u8 slotId(u32 fi, u32 bi, u32 ii) {
+    return static_cast<u8>((fi << 2) | (bi << 1) | ii);
 }
 
-bool isBidiNeutral(u32 cp) {
-    return cp <= 0x2Fu || (cp >= 0x3Au && cp <= 0x40u) ||
-           (cp >= 0x5Bu && cp <= 0x60u) || (cp >= 0x7Bu && cp <= 0xBFu) ||
-           (cp >= 0x2000u && cp <= 0x206Fu);
-}
-
-bool hasRtlText(Str utf8) {
-    const char* p = utf8.data();
-    const char* end = p + utf8.size();
-    while (p < end) {
-        if (static_cast<unsigned char>(*p) < 0x80) { ++p; continue; }
-        if (isRtlCodepoint(decodeNextUtf8(p, end))) return true;
-    }
-    return false;
-}
-
-u32 mirrorBracket(u32 cp) {
-    switch (cp) {
-    case '(': return ')';
-    case ')': return '(';
-    case '[': return ']';
-    case ']': return '[';
-    case '{': return '}';
-    case '}': return '{';
-    case '<': return '>';
-    case '>': return '<';
-    case 0x00ABu: return 0x00BBu;
-    case 0x00BBu: return 0x00ABu;
-    default: return cp;
-    }
-}
-
-void reorderBidiLine(const u32* inCps, u32 count, std::vector<u32>& outCps) {
-    outCps.clear();
-    if (!inCps || count == 0) return;
-    bool anyRtl = false;
-    for (u32 i = 0; i < count; ++i) {
-        if (isRtlCodepoint(inCps[i])) { anyRtl = true; break; }
-    }
-    if (!anyRtl) {
-        outCps.assign(inCps, inCps + count);
-        return;
-    }
-
-    std::vector<u8> level(count, 1u);
-    for (u32 i = 0; i < count; ++i) {
-        u32 cp = inCps[i];
-        if (isRtlCodepoint(cp)) {
-            level[i] = 1u;
-        } else if (isAsciiDigit(cp)) {
-            level[i] = 2u;
-        } else if (isBidiNeutral(cp)) {
-            level[i] = 1u;
-        } else {
-            level[i] = 2u;
-        }
-    }
-    for (u32 i = 1; i + 1 < count; ++i) {
-        if (isBidiNeutral(inCps[i]) && level[i - 1] == 2u && level[i + 1] == 2u) {
-            level[i] = 2u;
-        }
-    }
-
-    outCps.assign(inCps, inCps + count);
-    u32 i = 0;
-    while (i < count) {
-        if (level[i] == 2u) {
-            u32 j = i;
-            while (j < count && level[j] == 2u) ++j;
-            std::reverse(outCps.begin() + i, outCps.begin() + j);
-            i = j;
-        } else {
-            outCps[i] = mirrorBracket(outCps[i]);
-            ++i;
-        }
-    }
-    std::reverse(outCps.begin(), outCps.end());
 }
 
 bool readFontFile(const char* path, std::vector<u8>& out) {
     std::ifstream ifs(path, std::ios::binary | std::ios::ate);
     if (!ifs) return false;
-    auto sz = ifs.tellg();
-    if (sz <= 0 || sz > 64 * 1024 * 1024) return false;
+    std::streamoff sz = static_cast<std::streamoff>(ifs.tellg());
+    if (sz <= 0 || sz > kMaxFontBytes) return false;
     out.resize(static_cast<size_t>(sz));
     ifs.seekg(0, std::ios::beg);
     return static_cast<bool>(ifs.read(reinterpret_cast<char*>(out.data()), sz));
@@ -244,23 +209,117 @@ bool FontStack::tryLoadSlot(Font& dst, const char* const* paths, size_t count) {
     return false;
 }
 
+void FontStack::loadSystemSlotsFor(u32 fi) {
+    if (fi == 0) {
+        if (!m_slots[0][0][0].valid()) tryLoadSlot(m_slots[0][0][0], kSansRegular, sizeof(kSansRegular) / sizeof(kSansRegular[0]));
+        if (!m_slots[0][1][0].valid()) tryLoadSlot(m_slots[0][1][0], kSansBold, sizeof(kSansBold) / sizeof(kSansBold[0]));
+        if (!m_slots[0][0][1].valid()) tryLoadSlot(m_slots[0][0][1], kSansItalic, sizeof(kSansItalic) / sizeof(kSansItalic[0]));
+        if (!m_slots[0][1][1].valid()) tryLoadSlot(m_slots[0][1][1], kSansBoldItalic, sizeof(kSansBoldItalic) / sizeof(kSansBoldItalic[0]));
+    } else {
+        if (!m_slots[1][0][0].valid()) tryLoadSlot(m_slots[1][0][0], kMonoRegular, sizeof(kMonoRegular) / sizeof(kMonoRegular[0]));
+        if (!m_slots[1][1][0].valid()) tryLoadSlot(m_slots[1][1][0], kMonoBold, sizeof(kMonoBold) / sizeof(kMonoBold[0]));
+        if (!m_slots[1][0][1].valid()) tryLoadSlot(m_slots[1][0][1], kMonoItalic, sizeof(kMonoItalic) / sizeof(kMonoItalic[0]));
+        if (!m_slots[1][1][1].valid()) tryLoadSlot(m_slots[1][1][1], kMonoBoldItalic, sizeof(kMonoBoldItalic) / sizeof(kMonoBoldItalic[0]));
+    }
+}
+
 void FontStack::initSystemFonts() {
     m_loadedPaths.clear();
     m_pendingFallbacks.clear();
     m_nextFallbackIdx = 0;
-    if (!m_sans.valid()) tryLoadSlot(m_sans, kSansRegular, sizeof(kSansRegular) / sizeof(kSansRegular[0]));
-    if (!m_sansBold.valid()) tryLoadSlot(m_sansBold, kSansBold, sizeof(kSansBold) / sizeof(kSansBold[0]));
-    if (!m_sansItalic.valid()) tryLoadSlot(m_sansItalic, kSansItalic, sizeof(kSansItalic) / sizeof(kSansItalic[0]));
-    if (!m_mono.valid()) tryLoadSlot(m_mono, kMonoRegular, sizeof(kMonoRegular) / sizeof(kMonoRegular[0]));
-    if (!m_monoBold.valid()) tryLoadSlot(m_monoBold, kMonoBold, sizeof(kMonoBold) / sizeof(kMonoBold[0]));
+    loadSystemSlotsFor(0);
+    loadSystemSlotsFor(1);
     for (const char* p : kFallbackCandidates) {
         if (!isLoadedPath(p)) m_pendingFallbacks.emplace_back(p);
     }
 }
 
 bool FontStack::setPrimary(TextFamily slot, Span<const u8> bytes, u32 faceIndex) {
-    Font& dst = (slot == TextFamily::Mono) ? m_mono : m_sans;
-    return dst.load(bytes, faceIndex);
+    u32 fi = static_cast<u32>(slot) & 1u;
+    Font base;
+    if (!base.load(bytes, faceIndex)) return false;
+    for (u32 b = 0; b < 2; ++b) {
+        for (u32 it = 0; it < 2; ++it) m_slots[fi][b][it] = Font{};
+    }
+    u32 bi = base.weightClass() >= 600 ? 1u : 0u;
+    u32 ii = base.isItalicFace() ? 1u : 0u;
+    m_slots[fi][bi][ii] = std::move(base);
+    if (bi != 0 || ii != 0) m_slots[fi][0][0].load(bytes, faceIndex);
+    u32 faces = Font::collectionFaceCount(bytes);
+    for (u32 f = 0; f < faces && f < 16u; ++f) {
+        if (f == faceIndex) continue;
+        Font sub;
+        if (!sub.load(bytes, f)) continue;
+        u32 sb = sub.weightClass() >= 600 ? 1u : 0u;
+        u32 si = sub.isItalicFace() ? 1u : 0u;
+        if (!m_slots[fi][sb][si].valid()) m_slots[fi][sb][si] = std::move(sub);
+    }
+    m_customSlot[fi] = true;
+    return true;
+}
+
+bool FontStack::setStyled(TextFamily slot, Weight weight, bool italic, Span<const u8> bytes, u32 faceIndex) {
+    u32 fi = static_cast<u32>(slot) & 1u;
+    u32 bi = (weight == Weight::SemiBold || weight == Weight::Bold) ? 1u : 0u;
+    u32 ii = italic ? 1u : 0u;
+    Font f;
+    if (!f.load(bytes, faceIndex)) return false;
+    if (!m_customSlot[fi]) {
+        for (u32 b = 0; b < 2; ++b) {
+            for (u32 it = 0; it < 2; ++it) m_slots[fi][b][it] = Font{};
+        }
+        m_customSlot[fi] = true;
+    }
+    m_slots[fi][bi][ii] = std::move(f);
+    return true;
+}
+
+bool FontStack::loadFamily(Str familyName, TextFamily slot) {
+    if (familyName.empty()) return false;
+    std::string target = lowerAscii(familyName);
+    std::vector<std::string> dirs;
+    collectSystemFontDirs(dirs);
+    u32 fi = static_cast<u32>(slot) & 1u;
+    bool foundAny = false;
+    std::vector<u8> bytes;
+    std::error_code ec;
+    for (const std::string& dir : dirs) {
+        if (!std::filesystem::exists(dir, ec)) continue;
+        for (auto it = std::filesystem::recursive_directory_iterator(dir, std::filesystem::directory_options::skip_permission_denied, ec);
+             it != std::filesystem::recursive_directory_iterator(); ++it) {
+            if (ec) break;
+            if (!it->is_regular_file(ec) || !hasFontExtension(it->path())) continue;
+            if (!readFontFile(it->path().string().c_str(), bytes)) continue;
+            Span<const u8> sp{ bytes.data(), static_cast<u32>(bytes.size()) };
+            u32 nf = std::min<u32>(Font::collectionFaceCount(sp), 16u);
+            for (u32 f = 0; f < nf; ++f) {
+                Font cand;
+                if (!cand.load(sp, f)) continue;
+                std::string fn = lowerAscii(cand.familyName());
+                if (fn != target) continue;
+                if (!foundAny) {
+                    for (u32 b = 0; b < 2; ++b) {
+                        for (u32 ii = 0; ii < 2; ++ii) m_slots[fi][b][ii] = Font{};
+                    }
+                    m_customSlot[fi] = true;
+                    foundAny = true;
+                }
+                u32 bi = cand.weightClass() >= 600 ? 1u : 0u;
+                u32 ii = cand.isItalicFace() ? 1u : 0u;
+                if (!m_slots[fi][bi][ii].valid()) m_slots[fi][bi][ii] = std::move(cand);
+            }
+        }
+    }
+    return foundAny;
+}
+
+void FontStack::clearCustom(TextFamily slot) {
+    u32 fi = static_cast<u32>(slot) & 1u;
+    for (u32 b = 0; b < 2; ++b) {
+        for (u32 ii = 0; ii < 2; ++ii) m_slots[fi][b][ii] = Font{};
+    }
+    m_customSlot[fi] = false;
+    loadSystemSlotsFor(fi);
 }
 
 bool FontStack::addFallback(Span<const u8> bytes, u32 faceIndex) {
@@ -282,27 +341,27 @@ bool FontStack::addFallbackPath(Str path) {
 }
 
 const Font& FontStack::primary(TextFamily family, bool bold, bool italic) const {
-    if (family == TextFamily::Mono) {
-        if (bold && m_monoBold.valid()) return m_monoBold;
-        if (m_mono.valid()) return m_mono;
-    }
-    if (bold && m_sansBold.valid()) return m_sansBold;
-    if (italic && m_sansItalic.valid()) return m_sansItalic;
-    return m_sans;
+    u32 fi = static_cast<u32>(family) & 1u;
+    u32 bi = bold ? 1u : 0u;
+    u32 ii = italic ? 1u : 0u;
+    if (m_slots[fi][bi][ii].valid()) return m_slots[fi][bi][ii];
+    if (bi && m_slots[fi][1][0].valid()) return m_slots[fi][1][0];
+    if (ii && m_slots[fi][0][1].valid()) return m_slots[fi][0][1];
+    if (m_slots[fi][0][0].valid()) return m_slots[fi][0][0];
+    if (m_slots[0][bi][ii].valid()) return m_slots[0][bi][ii];
+    return m_slots[0][0][0];
 }
 
 const Font* FontStack::fontById(u8 fontId) const {
-    switch (fontId) {
-    case kIdSans: return m_sans.valid() ? &m_sans : nullptr;
-    case kIdSansBold: return m_sansBold.valid() ? &m_sansBold : nullptr;
-    case kIdSansItalic: return m_sansItalic.valid() ? &m_sansItalic : nullptr;
-    case kIdMono: return m_mono.valid() ? &m_mono : nullptr;
-    case kIdMonoBold: return m_monoBold.valid() ? &m_monoBold : nullptr;
-    default: break;
+    if (fontId < kIdFallbackBase) {
+        u32 fi = (fontId >> 2) & 1u;
+        u32 bi = (fontId >> 1) & 1u;
+        u32 ii = fontId & 1u;
+        return m_slots[fi][bi][ii].valid() ? &m_slots[fi][bi][ii] : nullptr;
     }
     size_t idx = static_cast<size_t>(fontId - kIdFallbackBase);
     if (idx < m_fallbacks.size() && m_fallbacks[idx].valid()) return &m_fallbacks[idx];
-    return m_sans.valid() ? &m_sans : nullptr;
+    return m_slots[0][0][0].valid() ? &m_slots[0][0][0] : nullptr;
 }
 
 void FontStack::ensureFallbacksFor(u32 cp) {
@@ -321,44 +380,58 @@ void FontStack::ensureFallbacksFor(u32 cp) {
 }
 
 ResolvedGlyph FontStack::resolve(u32 cp, TextFamily family, bool bold, bool italic) {
-    auto tryFont = [&](const Font& f, u8 id) -> ResolvedGlyph {
+    auto trySlot = [&](u32 fi, u32 bi, u32 ii) -> ResolvedGlyph {
+        const Font& f = m_slots[fi][bi][ii];
         if (!f.valid()) return {};
         u16 g = f.glyphIndex(cp);
-        if (g != 0) return { &f, g, id };
-        return {};
+        if (g == 0) return {};
+        bool fb = bold && (bi == 0 && f.weightClass() < 600);
+        bool fit = italic && (ii == 0 && !f.isItalicFace());
+        return { &f, g, slotId(fi, bi, ii), fb, fit };
     };
 
-    if (family == TextFamily::Mono) {
-        if (bold) {
-            if (auto r = tryFont(m_monoBold, kIdMonoBold); r.font) return r;
-        }
-        if (auto r = tryFont(m_mono, kIdMono); r.font) return r;
-    } else {
-        if (bold) {
-            if (auto r = tryFont(m_sansBold, kIdSansBold); r.font) return r;
-        }
-        if (italic) {
-            if (auto r = tryFont(m_sansItalic, kIdSansItalic); r.font) return r;
-        }
-        if (auto r = tryFont(m_sans, kIdSans); r.font) return r;
+    u32 fi = static_cast<u32>(family) & 1u;
+    u32 bi = bold ? 1u : 0u;
+    u32 ii = italic ? 1u : 0u;
+
+    if (auto r = trySlot(fi, bi, ii); r.font) return r;
+    if (bi) {
+        if (auto r = trySlot(fi, 1, 0); r.font) return r;
+    }
+    if (ii) {
+        if (auto r = trySlot(fi, 0, 1); r.font) return r;
+    }
+    if (auto r = trySlot(fi, 0, 0); r.font) return r;
+    if (fi != 0) {
+        if (auto r = trySlot(0, bi, ii); r.font) return r;
+        if (auto r = trySlot(0, 0, 0); r.font) return r;
     }
 
-    if (auto r = tryFont(m_sans, kIdSans); r.font) return r;
     for (size_t i = 0; i < m_fallbacks.size(); ++i) {
-        if (auto r = tryFont(m_fallbacks[i], static_cast<u8>(kIdFallbackBase + i)); r.font) return r;
+        if (!m_fallbacks[i].valid()) continue;
+        u16 g = m_fallbacks[i].glyphIndex(cp);
+        if (g != 0) {
+            return { &m_fallbacks[i], g, static_cast<u8>(kIdFallbackBase + i),
+                bold && m_fallbacks[i].weightClass() < 600,
+                italic && !m_fallbacks[i].isItalicFace() };
+        }
     }
 
-    if (cp > 32) {
+    if (cp > 32 && !isZeroWidthCodepoint(cp)) {
         size_t before = m_fallbacks.size();
         ensureFallbacksFor(cp);
         for (size_t i = before; i < m_fallbacks.size(); ++i) {
-            if (auto r = tryFont(m_fallbacks[i], static_cast<u8>(kIdFallbackBase + i)); r.font) return r;
+            u16 g = m_fallbacks[i].glyphIndex(cp);
+            if (g != 0) {
+                return { &m_fallbacks[i], g, static_cast<u8>(kIdFallbackBase + i),
+                    bold && m_fallbacks[i].weightClass() < 600,
+                    italic && !m_fallbacks[i].isItalicFace() };
+            }
         }
     }
 
     const Font& pf = primary(family, bold, italic);
-    u8 pid = (family == TextFamily::Mono && m_mono.valid()) ? kIdMono : kIdSans;
-    return { pf.valid() ? &pf : nullptr, 0, pid };
+    return { pf.valid() ? &pf : nullptr, 0, slotId(fi, 0, 0), false, false };
 }
 
 }

@@ -35,6 +35,38 @@ void collectFlow(const NodeTree& tree, u32 parentIdx, u32* out, u32& count) {
     }
 }
 
+u32* collectFlowArena(const NodeTree& tree, u32 parentIdx, u32* stackBuf, u32 stackCap, Arena& arena, u32& outCount) {
+    const LayoutNode& p = tree.get(parentIdx);
+    u32 n = 0;
+    bool hasOrder = false;
+    u32* out = stackBuf;
+    u32 cap = stackCap;
+    if (p.childCount > stackCap) {
+        out = arena.allocArray<u32>(p.childCount);
+        cap = p.childCount;
+    }
+    for (u32 c = p.firstChild; c != kInvalidIndex; c = tree.get(c).nextSibling) {
+        const LayoutNode& ch = tree.get(c);
+        if (ch.style.pos == Position::Absolute || ch.style.display == Display::None) continue;
+        if (ch.style.orderVal != 0) hasOrder = true;
+        if (n < cap) out[n++] = c;
+    }
+    outCount = n;
+    if (hasOrder && n > 1) {
+        for (u32 i = 1; i < n; ++i) {
+            u32 key = out[i];
+            i32 keyOrd = tree.get(key).style.orderVal;
+            u32 j = i;
+            while (j > 0 && tree.get(out[j - 1]).style.orderVal > keyOrd) {
+                out[j] = out[j - 1];
+                --j;
+            }
+            out[j] = key;
+        }
+    }
+    return out;
+}
+
 void computeJustify(Justify j, f32 freeSpace, u32 count, f32 baseGap, f32& startOff, f32& stepGap) {
     startOff = 0.0f;
     stepGap = baseGap;
@@ -106,13 +138,19 @@ f32 distributeFlexLine(NodeTree& tree, Arena& arena, const u32* items, u32 count
     f32 totalGaps = count > 1 ? gap * static_cast<f32>(count - 1) : 0.0f;
     f32 baseSum = 0.0f;
     f32 marginSum = 0.0f;
+    f32 growSumFast = 0.0f;
+    f32 shrinkSumFast = 0.0f;
     for (u32 i = 0; i < count; ++i) {
         const LayoutNode& ch = tree.get(items[i]);
         baseSum += sizes[i];
         marginSum += row ? ch.style.margin.horiz() : ch.style.margin.vert();
+        growSumFast += flexGrowOf(ch, row);
+        shrinkSumFast += ch.style.shrink;
     }
     f32 initialFree = availMain - baseSum - marginSum - totalGaps;
     if (initialFree > -0.001f && initialFree < 0.001f) return 0.0f;
+    if (initialFree > 0.0f && growSumFast <= 0.0f) return initialFree;
+    if (initialFree < 0.0f && (!allowShrink || shrinkSumFast <= 0.0f)) return initialFree;
 
     constexpr u32 kStack = 64;
     bool frozenStack[kStack] = {};

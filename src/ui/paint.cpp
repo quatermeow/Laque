@@ -5,84 +5,6 @@
 
 namespace laque {
 
-void emitQuadRaw(ContextImpl& ctx, const QuadInst& q, u8 layer) {
-    if (layer >= kMaxLayers) layer = kMaxLayers - 1;
-    LayerBuckets& b = ctx.buckets[layer];
-    u32 offset = static_cast<u32>(b.quads.size());
-    b.quads.push_back(q);
-    if (!b.cmds.empty() && b.cmds.back().kind == CmdKind::Quads && b.cmds.back().layer == layer) {
-        ++b.cmds.back().count;
-    } else {
-        DrawCmd cmd{};
-        cmd.kind = CmdKind::Quads;
-        cmd.layer = layer;
-        cmd.offset = offset;
-        cmd.count = 1;
-        b.cmds.push_back(cmd);
-    }
-}
-
-void emitGlyphRaw(ContextImpl& ctx, const GlyphInst& g, u8 layer) {
-    if (layer >= kMaxLayers) layer = kMaxLayers - 1;
-    LayerBuckets& b = ctx.buckets[layer];
-    u32 offset = static_cast<u32>(b.glyphs.size());
-    b.glyphs.push_back(g);
-    if (!b.cmds.empty() && b.cmds.back().kind == CmdKind::Glyphs && b.cmds.back().layer == layer) {
-        ++b.cmds.back().count;
-    } else {
-        DrawCmd cmd{};
-        cmd.kind = CmdKind::Glyphs;
-        cmd.layer = layer;
-        cmd.offset = offset;
-        cmd.count = 1;
-        b.cmds.push_back(cmd);
-    }
-}
-
-void emitTriRaw(ContextImpl& ctx, const TriVert& a, const TriVert& b, const TriVert& c, u8 layer) {
-    if (layer >= kMaxLayers) layer = kMaxLayers - 1;
-    LayerBuckets& bk = ctx.buckets[layer];
-    u32 offset = static_cast<u32>(bk.tris.size());
-    bk.tris.push_back(a);
-    bk.tris.push_back(b);
-    bk.tris.push_back(c);
-    if (!bk.cmds.empty() && bk.cmds.back().kind == CmdKind::Tris && bk.cmds.back().layer == layer) {
-        bk.cmds.back().count += 3;
-    } else {
-        DrawCmd cmd{};
-        cmd.kind = CmdKind::Tris;
-        cmd.layer = layer;
-        cmd.offset = offset;
-        cmd.count = 3;
-        bk.cmds.push_back(cmd);
-    }
-}
-
-void emitBlurRaw(ContextImpl& ctx, Rect r, f32 radius, u8 layer) {
-    if (layer >= kMaxLayers) layer = kMaxLayers - 1;
-    LayerBuckets& bk = ctx.buckets[layer];
-    DrawCmd cmd{};
-    cmd.kind = CmdKind::Blur;
-    cmd.layer = layer;
-    cmd.blurRadius = radius;
-    cmd.blurRect = r;
-    bk.cmds.push_back(cmd);
-    ++ctx.blurPasses;
-}
-
-void emitShaderRaw(ContextImpl& ctx, const ShaderCall& call, u8 layer) {
-    if (layer >= kMaxLayers) layer = kMaxLayers - 1;
-    LayerBuckets& bk = ctx.buckets[layer];
-    u32 offset = static_cast<u32>(bk.shaderCalls.size());
-    bk.shaderCalls.push_back(call);
-    DrawCmd cmd{};
-    cmd.kind = CmdKind::Shader;
-    cmd.layer = layer;
-    cmd.offset = offset;
-    cmd.count = 1;
-    bk.cmds.push_back(cmd);
-}
-
 namespace {
 
 QuadInst makeBaseQuad(Rect r, Rect clip, Vec4 clipRad, const Style& st, f32 opacity, f32 dpi) {
@@ -113,10 +35,11 @@ f32 blurFracForRadius(f32 radius) {
 
 }
 
-void ContextImpl::emitTree(u32 idx, Rect clip, Vec4 clipRad, f32 parentOpacity, Rect stickyView, Rect parentFlowRect, bool inScroll, Id scrollParentId) {
+void ContextImpl::emitTree(u32 idx, Rect clip, Vec4 clipRad, f32 parentOpacity, Rect stickyView, Rect parentFlowRect, bool inScroll, Id scrollParentId, u16 depth) {
     if (idx == kInvalidIndex) return;
     LayoutNode& n = tree.get(idx);
     if (n.style.display == Display::None) return;
+    WidgetState* nodeWs = (idx < nodeStatePtrs.size()) ? nodeStatePtrs[idx] : nullptr;
     if (inScroll && n.style.pos == Position::Sticky) {
         f32 dx = 0.0f, dy = 0.0f;
         if (n.style.hasStickyTop) {
@@ -141,16 +64,16 @@ void ContextImpl::emitTree(u32 idx, Rect clip, Vec4 clipRad, f32 parentOpacity, 
         if (dy != 0.0f) shiftSubtreeY(tree, idx, dy);
         if ((dx != 0.0f || dy != 0.0f) && n.id != kNoId) {
             Rect moved{ n.rectX, n.rectY, n.rectW, n.rectH };
-            if (WidgetState* sws = states.find(n.id)) sws->rect = moved;
-            for (DebugNodeInfo& di : debugNodes) {
-                if (di.id == n.id) { di.rect = moved; break; }
+            if (nodeWs) nodeWs->rect = moved;
+            if (inspectEnabled) {
+                for (DebugNodeInfo& di : debugNodes) {
+                    if (di.id == n.id) { di.rect = moved; break; }
+                }
             }
         }
     }
     Rect r = { n.rectX, n.rectY, n.rectW, n.rectH };
-    if (n.id != kNoId) {
-        if (WidgetState* sws = states.find(n.id)) sws->scrollParent = scrollParentId;
-    }
+    if (nodeWs) nodeWs->scrollParent = scrollParentId;
     f32 op = parentOpacity * n.style.opacity;
     u8 layer = n.layer;
 
@@ -174,6 +97,21 @@ void ContextImpl::emitTree(u32 idx, Rect clip, Vec4 clipRad, f32 parentOpacity, 
     }
 
     if (op <= 0.002f || isHidden) return;
+
+    bool isBarrier = (n.style.pos == Position::Absolute || n.style.pos == Position::Sticky ||
+                      n.style.blur > 0.5f ||
+                      (n.style.groupLayer && n.style.opacity < 0.999f) ||
+                      n.style.blend != BlendMode::Normal ||
+                      n.customDrawIdx != kInvalidIndex);
+    if (isBarrier) {
+        if (batchActive) flushBatch();
+        batchActive = false;
+    } else {
+        if (batchActive && batchLayer != layer) flushBatch();
+        batchActive = true;
+        batchLayer = layer;
+        batchDepth = depth > 63u ? 63u : depth;
+    }
 
     if (n.kind == NodeKind::Icon) {
         if (intersectRect(r, clip).empty()) return;
@@ -365,21 +303,23 @@ void ContextImpl::emitTree(u32 idx, Rect clip, Vec4 clipRad, f32 parentOpacity, 
     bool nextInScroll = inScroll || isScroll;
     Id nextScrollParent = (isScroll && n.id != kNoId) ? n.id : scrollParentId;
     bool hasStickyChild = false;
+    u16 nextDepth = static_cast<u16>(depth + 1u);
     for (u32 c = n.firstChild; c != kInvalidIndex; c = tree.get(c).nextSibling) {
         if (tree.get(c).style.pos == Position::Sticky) { hasStickyChild = true; continue; }
-        emitTree(c, childClip, childClipRad, useGroupLayer ? 1.0f : op, nextSticky, r, nextInScroll, nextScrollParent);
+        emitTree(c, childClip, childClipRad, useGroupLayer ? 1.0f : op, nextSticky, r, nextInScroll, nextScrollParent, nextDepth);
     }
     if (hasStickyChild) {
         for (u32 c = n.firstChild; c != kInvalidIndex; c = tree.get(c).nextSibling) {
             if (tree.get(c).style.pos == Position::Sticky) {
-                emitTree(c, childClip, childClipRad, useGroupLayer ? 1.0f : op, nextSticky, r, nextInScroll, nextScrollParent);
+                emitTree(c, childClip, childClipRad, useGroupLayer ? 1.0f : op, nextSticky, r, nextInScroll, nextScrollParent, nextDepth);
             }
         }
     }
 
     bool hasVBar = n.style.scrollY && n.contentH > r.h + 1.0f && r.h > 24.0f;
     bool hasHBar = n.style.scrollX && n.contentW > r.w + 1.0f && r.w > 24.0f;
-    WidgetState* barWs = (hasVBar || hasHBar) && n.id != kNoId ? states.find(n.id) : nullptr;
+    if ((hasVBar || hasHBar || useGroupLayer) && batchActive) flushBatch();
+    WidgetState* barWs = (hasVBar || hasHBar) ? nodeWs : nullptr;
     auto drawBar = [&](Rect tr, f32 hot) {
         Style tst{}; tst.radius = Radius::pill();
         QuadInst sq = makeBaseQuad(tr, childClip, Vec4{}, tst, drawOp, dpi);
@@ -410,30 +350,6 @@ void ContextImpl::emitTree(u32 idx, Rect clip, Vec4 clipRad, f32 parentOpacity, 
         }
     }
     if (useGroupLayer) emitPopLayerRaw(*this, layer);
-}
-
-void ContextImpl::flushBuckets() {
-    for (u8 l = 0; l < kMaxLayers; ++l) {
-        LayerBuckets& bk = buckets[l];
-        if (bk.cmds.empty()) continue;
-        u32 qBase = static_cast<u32>(outQuads.size());
-        u32 gBase = static_cast<u32>(outGlyphs.size());
-        u32 tBase = static_cast<u32>(outTris.size());
-        u32 sBase = static_cast<u32>(outShaderCalls.size());
-
-        outQuads.insert(outQuads.end(), bk.quads.begin(), bk.quads.end());
-        outGlyphs.insert(outGlyphs.end(), bk.glyphs.begin(), bk.glyphs.end());
-        outTris.insert(outTris.end(), bk.tris.begin(), bk.tris.end());
-        outShaderCalls.insert(outShaderCalls.end(), bk.shaderCalls.begin(), bk.shaderCalls.end());
-
-        for (DrawCmd cmd : bk.cmds) {
-            if (cmd.kind == CmdKind::Quads) cmd.offset += qBase;
-            else if (cmd.kind == CmdKind::Glyphs) cmd.offset += gBase;
-            else if (cmd.kind == CmdKind::Tris) cmd.offset += tBase;
-            else if (cmd.kind == CmdKind::Shader) cmd.offset += sBase;
-            outCmds.push_back(cmd);
-        }
-    }
 }
 
 }

@@ -29,6 +29,25 @@ enum class VAlign : u8 {
     Bottom,
 };
 
+enum class FontRenderMode : u8 {
+    Auto,
+    Smooth,
+    Crisp,
+};
+
+struct FontFaceMetrics {
+    f32 ascent = 0.0f;
+    f32 descent = 0.0f;
+    f32 lineGap = 0.0f;
+    f32 capHeight = 0.0f;
+    f32 xHeight = 0.0f;
+    f32 underlinePos = 2.0f;
+    f32 underlineThick = 1.0f;
+    f32 strikePos = 0.0f;
+    f32 strikeThick = 1.0f;
+    bool valid = false;
+};
+
 struct TextStyle {
     TextFamily family = TextFamily::Sans;
     f32 size = 13.0f;

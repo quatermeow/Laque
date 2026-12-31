@@ -94,6 +94,7 @@ struct WindowSlot {
 
         renderer->render(ctx->drawList());
         if (text->atlasDirty()) text->clearAtlasDirty();
+        if (text->atlasWasReset()) text->clearAtlasReset();
         renderer->present(vsync);
         platform->show();
         dirty = false;
@@ -416,6 +417,7 @@ bool App::captureFrame(const std::function<void(Context&)>& build, Str path) {
     s.main.ctx->endFrame();
     s.main.renderer->render(s.main.ctx->drawList());
     if (s.main.text->atlasDirty()) s.main.text->clearAtlasDirty();
+    if (s.main.text->atlasWasReset()) s.main.text->clearAtlasReset();
     bool ok = s.main.renderer->saveSnapshot(path);
     s.main.renderer->present(false);
     return ok;

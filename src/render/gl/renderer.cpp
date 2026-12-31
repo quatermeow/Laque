@@ -1,4 +1,5 @@
 #include "render/core/plan.h"
+#include "render/core/shaderx.h"
 #include "render/gl/fxshaders.h"
 #include "render/gl/internal.h"
 #include "render/gl/shaders.h"
@@ -298,10 +299,13 @@ public:
         if (tex == kNoTexture || tex > m_fx.textures.size()) return;
         if (m_fx.textures[tex - 1].id) { glDeleteTextures(1, &m_fx.textures[tex - 1].id); m_fx.textures[tex - 1] = {}; }
     }
+    ShaderId createShader(Str hlslPixelSrc, Str) override {
+        return createShaderGlsl(hlslPixelSrc);
+    }
     ShaderId createShaderGlsl(Str glslFragSrc) override {
         if (!m_rc || glslFragSrc.empty()) return kNoShader;
         wglMakeCurrent(m_hdc, m_rc);
-        std::string full(glapi::kFxPrelude); full.append("\n"); full.append(glslFragSrc);
+        std::string full = rcore::buildFxProgram(glslFragSrc, rcore::FxTarget::Glsl330);
         GLuint p = glapi::compileGLProgram(m_gl, glapi::kFxVS, full.c_str());
         if (!p) return kNoShader;
         m_fx.fxProgs.push_back(p);
@@ -387,10 +391,10 @@ private:
             glTexImage2D(GL_TEXTURE_2D, 0, glapi::kR8, static_cast<GLsizei>(m_atlasW), static_cast<GLsizei>(m_atlasH), 0, glapi::kRed, GL_UNSIGNED_BYTE, list.atlasData);
             return;
         }
-        if (list.atlasDirty) {
+        if (list.atlasDirty || list.atlasReset) {
             glBindTexture(GL_TEXTURE_2D, m_atlas); glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-            u32 y0 = (list.atlasDirtyY1 > list.atlasDirtyY0 && list.atlasDirtyY1 <= m_atlasH) ? list.atlasDirtyY0 : 0u;
-            u32 y1 = (list.atlasDirtyY1 > list.atlasDirtyY0 && list.atlasDirtyY1 <= m_atlasH) ? list.atlasDirtyY1 : m_atlasH;
+            u32 y0 = (!list.atlasReset && list.atlasDirtyY1 > list.atlasDirtyY0 && list.atlasDirtyY1 <= m_atlasH) ? list.atlasDirtyY0 : 0u;
+            u32 y1 = (!list.atlasReset && list.atlasDirtyY1 > list.atlasDirtyY0 && list.atlasDirtyY1 <= m_atlasH) ? list.atlasDirtyY1 : m_atlasH;
             const u8* src = list.atlasData + static_cast<size_t>(y0) * m_atlasW;
             glTexSubImage2D(GL_TEXTURE_2D, 0, 0, static_cast<GLint>(y0), static_cast<GLsizei>(m_atlasW), static_cast<GLsizei>(y1 - y0), glapi::kRed, GL_UNSIGNED_BYTE, src);
         }

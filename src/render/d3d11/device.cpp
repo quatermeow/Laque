@@ -245,6 +245,9 @@ public:
     ShaderId createShader(Str hlslPixelSrc, Str entry) override {
         return createD3D11Shader(resState(), hlslPixelSrc, entry);
     }
+    ShaderId createShaderGlsl(Str glslFragSrc) override {
+        return createD3D11Shader(resState(), glslFragSrc, "psMain");
+    }
     void destroyShader(ShaderId shader) override { destroyD3D11Shader(resState(), shader); }
     Str lastShaderError() const override { return resState().lastShaderError; }
 

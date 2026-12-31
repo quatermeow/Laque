@@ -161,11 +161,6 @@ void measureHeights(NodeTree& tree, TextEngine& text, Arena& arena, u32 idx) {
     bool wrapped = n.style.wrap != WrapMode::NoWrap;
     f32 cGap = effCrossGap(n.style);
 
-    u32 flowCount = countFlowChildren(tree, idx);
-    constexpr u32 kStack = 64;
-    u32 flowStack[kStack];
-    u32* flow = flowCount <= kStack ? flowStack : arena.allocArray<u32>(flowCount);
-
     for (u32 c = n.firstChild; c != kInvalidIndex; c = tree.get(c).nextSibling) {
         measureHeights(tree, text, arena, c);
     }
@@ -176,8 +171,10 @@ void measureHeights(NodeTree& tree, TextEngine& text, Arena& arena, u32 idx) {
         return;
     }
 
+    constexpr u32 kStack = 64;
+    u32 flowStack[kStack];
     u32 actualFlow = 0;
-    collectFlow(tree, idx, flow, actualFlow);
+    u32* flow = collectFlowArena(tree, idx, flowStack, kStack, arena, actualFlow);
 
     f32 innerH = 0.0f;
     f32 firstLineBaseline = 0.0f;

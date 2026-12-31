@@ -2,7 +2,7 @@
 
 <h1>AI &amp; Automation</h1>
 
-<p>Canonical API surface, semantic JSON inspection, action injection, and shared-library automation for <strong>Laque v0.6</strong>.</p>
+<p>Canonical API surface, semantic JSON inspection, action injection, and shared-library automation for <strong>Laque v0.7</strong>.</p>
 
 <p>
   <a href="../../README.md">← README</a> &nbsp;·&nbsp;

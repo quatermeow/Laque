@@ -56,6 +56,7 @@ struct NodeTree {
     u32 root = kInvalidIndex;
     u32 stack[128] = {};
     u32 stackTop = 0;
+    void* gridCache = nullptr;
 
     void reset();
     void release();

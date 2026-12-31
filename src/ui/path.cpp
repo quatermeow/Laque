@@ -49,23 +49,43 @@ void cleanPolygon(const std::vector<Vec2>& src, std::vector<Vec2>& dst) {
     }
 }
 
+bool isConvexCcw(const std::vector<Vec2>& poly) {
+    size_t n = poly.size();
+    if (n < 3) return false;
+    for (size_t i = 0; i < n; ++i) {
+        if (cross2(poly[i], poly[(i + 1) % n], poly[(i + 2) % n]) < -1e-4f) return false;
+    }
+    return true;
+}
+
 void triangulate(const std::vector<Vec2>& raw, std::vector<Vec2>& poly, std::vector<u32>& outIdx) {
     outIdx.clear();
     cleanPolygon(raw, poly);
-    if (poly.size() < 3) return;
+    size_t pn = poly.size();
+    if (pn < 3) return;
     if (signedArea(poly) < 0.0f) {
-        size_t n = poly.size();
-        for (size_t i = 0; i < n / 2; ++i) {
+        for (size_t i = 0; i < pn / 2; ++i) {
             Vec2 tmp = poly[i];
-            poly[i] = poly[n - 1 - i];
-            poly[n - 1 - i] = tmp;
+            poly[i] = poly[pn - 1 - i];
+            poly[pn - 1 - i] = tmp;
         }
     }
 
-    std::vector<u32> idx(poly.size());
-    for (size_t i = 0; i < poly.size(); ++i) idx[i] = static_cast<u32>(i);
+    if (isConvexCcw(poly)) {
+        outIdx.reserve((pn - 2) * 3);
+        for (u32 i = 1; i + 1 < static_cast<u32>(pn); ++i) {
+            outIdx.push_back(0);
+            outIdx.push_back(i);
+            outIdx.push_back(i + 1);
+        }
+        return;
+    }
 
-    size_t guard = poly.size() * poly.size() + 16;
+    static thread_local std::vector<u32> idx;
+    idx.resize(pn);
+    for (size_t i = 0; i < pn; ++i) idx[i] = static_cast<u32>(i);
+
+    size_t guard = pn * pn + 16;
     while (idx.size() > 3 && guard-- > 0) {
         bool clipped = false;
         size_t n = idx.size();
@@ -258,8 +278,8 @@ Path& Path::close() {
 
 void Path::fill(Context& ui, Color color, Rect clip, u8 layer, Vec4 clipRad, f32 emissive) const {
     if (!color.visible() || pts.size() < 3) return;
-    std::vector<Vec2> poly;
-    std::vector<u32> idx;
+    static thread_local std::vector<Vec2> poly;
+    static thread_local std::vector<u32> idx;
     triangulate(pts, poly, idx);
     for (size_t i = 0; i + 2 < idx.size(); i += 3) {
         ui.emitTri(makeVert(poly[idx[i]], color, clip, clipRad, emissive),
@@ -273,8 +293,8 @@ void Path::fill(Context& ui, Color color, Rect clip, u8 layer, Vec4 clipRad, f32
 
 void Path::fillGrad(Context& ui, Vec2 p0, Vec2 p1, Color c0, Color c1, Rect clip, u8 layer, Vec4 clipRad, f32 emissive) const {
     if ((!c0.visible() && !c1.visible()) || pts.size() < 3) return;
-    std::vector<Vec2> poly;
-    std::vector<u32> idx;
+    static thread_local std::vector<Vec2> poly;
+    static thread_local std::vector<u32> idx;
     triangulate(pts, poly, idx);
     Vec2 d = p1 - p0;
     f32 len2 = d.x * d.x + d.y * d.y;
@@ -295,8 +315,8 @@ void Path::fillGrad(Context& ui, Vec2 p0, Vec2 p1, Color c0, Color c1, Rect clip
 
 void Path::fillRadial(Context& ui, Vec2 center, f32 radius, Color inner, Color outer, Rect clip, u8 layer, Vec4 clipRad, f32 emissive) const {
     if ((!inner.visible() && !outer.visible()) || pts.size() < 3) return;
-    std::vector<Vec2> poly;
-    std::vector<u32> idx;
+    static thread_local std::vector<Vec2> poly;
+    static thread_local std::vector<u32> idx;
     triangulate(pts, poly, idx);
     f32 invR = radius > 0.01f ? 1.0f / radius : 0.0f;
     auto sample = [&](Vec2 p) -> Color {

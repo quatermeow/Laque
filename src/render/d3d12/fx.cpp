@@ -1,3 +1,4 @@
+#include "render/core/shaderx.h"
 #include "render/d3d12/internal.h"
 #include "render/d3d11/postshaders.h"
 #include <d3dcompiler.h>
@@ -196,14 +197,7 @@ void releaseD12Fx(D12State& st) {
 ShaderId createD12Shader(D12State& st, Str hlslPixelSrc, Str entry) {
     st.lastShaderError.clear();
     if (!st.dev || !st.fxRoot || hlslPixelSrc.empty()) return kNoShader;
-    std::string full;
-    if (hlslPixelSrc.find("psMain(") == Str::npos) {
-        full.assign(kCustomShaderPrelude);
-        full.append("\n");
-        full.append(hlslPixelSrc);
-    } else {
-        full.assign(hlslPixelSrc);
-    }
+    std::string full = rcore::buildFxProgram(hlslPixelSrc, rcore::FxTarget::Hlsl5);
     std::string ep = entry.empty() ? std::string("psMain") : std::string(entry);
     ID3DBlob* vs = nullptr;
     ID3DBlob* ps = nullptr;
@@ -414,6 +408,51 @@ bool updateD12TextureRgba(D12State& st, TextureId tex, u32 width, u32 height, co
     return true;
 }
 
+TextureId createD12TextureFloat(D12State& st, u32 width, u32 height, const f32* rgba) {
+    if (!st.dev || !rgba || width == 0 || height == 0 || st.nextSrv >= kMaxD12Srvs) return kNoTexture;
+    D12TexSlot ts{}; ts.w = width; ts.h = height; ts.srvIdx = st.nextSrv++; ts.isFloat = true;
+    auto hpDef = d12HeapProps(D3D12_HEAP_TYPE_DEFAULT);
+    D3D12_RESOURCE_DESC td{};
+    td.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+    td.Width = width; td.Height = height; td.DepthOrArraySize = 1; td.MipLevels = 1;
+    td.Format = DXGI_FORMAT_R32G32B32A32_FLOAT; td.SampleDesc.Count = 1;
+    if (FAILED(st.dev->CreateCommittedResource(&hpDef, D3D12_HEAP_FLAG_NONE, &td, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, nullptr, IID_PPV_ARGS(&ts.res)))) return kNoTexture;
+    UINT rowBytes = width * 16u;
+    UINT pitch = (rowBytes + 255u) & ~255u;
+    auto hpUp = d12HeapProps(D3D12_HEAP_TYPE_UPLOAD);
+    auto bd = d12BufDesc(static_cast<UINT64>(pitch) * height);
+    if (FAILED(st.dev->CreateCommittedResource(&hpUp, D3D12_HEAP_FLAG_NONE, &bd, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&ts.up)))) {
+        ts.res->Release(); return kNoTexture;
+    }
+    void* ptr = nullptr;
+    if (SUCCEEDED(ts.up->Map(0, nullptr, &ptr)) && ptr) {
+        for (u32 y = 0; y < height; ++y) std::memcpy(static_cast<u8*>(ptr) + static_cast<size_t>(y) * pitch, reinterpret_cast<const u8*>(rgba) + static_cast<size_t>(y) * rowBytes, rowBytes);
+        ts.up->Unmap(0, nullptr);
+    }
+    D3D12_SHADER_RESOURCE_VIEW_DESC sd{};
+    sd.Format = DXGI_FORMAT_R32G32B32A32_FLOAT;
+    sd.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+    sd.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+    sd.Texture2D.MipLevels = 1;
+    st.dev->CreateShaderResourceView(ts.res, &sd, d12SrvCpu(st, ts.srvIdx));
+    st.textures.push_back(ts);
+    return static_cast<TextureId>(st.textures.size());
+}
+
+bool updateD12TextureFloat(D12State& st, TextureId tex, u32 width, u32 height, const f32* rgba) {
+    if (!st.dev || tex == kNoTexture || tex > st.textures.size() || !rgba || width == 0 || height == 0) return false;
+    D12TexSlot& ts = st.textures[tex - 1];
+    if (!ts.res || !ts.up || !ts.isFloat || ts.w != width || ts.h != height) return false;
+    UINT rowBytes = width * 16u;
+    UINT pitch = (rowBytes + 255u) & ~255u;
+    void* ptr = nullptr;
+    if (FAILED(ts.up->Map(0, nullptr, &ptr)) || !ptr) return false;
+    for (u32 y = 0; y < height; ++y) std::memcpy(static_cast<u8*>(ptr) + static_cast<size_t>(y) * pitch, reinterpret_cast<const u8*>(rgba) + static_cast<size_t>(y) * rowBytes, rowBytes);
+    ts.up->Unmap(0, nullptr);
+    ts.uploaded = false;
+    return true;
+}
+
 void destroyD12Texture(D12State& st, TextureId tex) {
     if (tex == kNoTexture || tex > st.textures.size()) return;
     auto& ts = st.textures[tex - 1];
@@ -425,12 +464,13 @@ void destroyD12Texture(D12State& st, TextureId tex) {
 void uploadPendingD12Textures(D12State& st) {
     for (auto& ts : st.textures) {
         if (!ts.uploaded && ts.res && ts.up) {
-            UINT pitch = (ts.w * 4u + 255u) & ~255u;
+            UINT rowBytes = ts.w * (ts.isFloat ? 16u : 4u);
+            UINT pitch = (rowBytes + 255u) & ~255u;
             auto b1 = d12Barrier(ts.res, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COPY_DEST);
             st.cmd->ResourceBarrier(1, &b1);
             D3D12_TEXTURE_COPY_LOCATION src{};
             src.pResource = ts.up; src.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
-            src.PlacedFootprint.Footprint = { DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, ts.w, ts.h, 1, pitch };
+            src.PlacedFootprint.Footprint = { ts.isFloat ? DXGI_FORMAT_R32G32B32A32_FLOAT : DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, ts.w, ts.h, 1, pitch };
             D3D12_TEXTURE_COPY_LOCATION dst{};
             dst.pResource = ts.res; dst.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
             st.cmd->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);

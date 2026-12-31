@@ -95,12 +95,21 @@ public:
     TextureId createTextureRgba(u32 width, u32 height, const u8* rgba) override {
         return createD3D11TextureRgba(m_st, width, height, rgba);
     }
+    TextureId createTextureFloat(u32 width, u32 height, const f32* rgba) override {
+        return createD3D11TextureFloat(m_st, width, height, rgba);
+    }
+    bool updateTextureFloat(TextureId tex, u32 width, u32 height, const f32* rgba) override {
+        return updateD3D11TextureFloat(m_st, tex, width, height, rgba);
+    }
     TextureId loadTexture(Str path) override { return loadD3D11Texture(m_st, path); }
     TextureId loadTextureFromMemory(Span<const u8> data) override { return loadD3D11TextureFromMemory(m_st, data); }
     Vec2 textureSize(TextureId tex) const override { return getD3D11TextureSize(m_st, tex); }
     void destroyTexture(TextureId tex) override { destroyD3D11Texture(m_st, tex); }
     ShaderId createShader(Str hlslPixelSrc, Str entry) override {
         return createD3D11Shader(m_st, hlslPixelSrc, entry);
+    }
+    ShaderId createShaderGlsl(Str glslFragSrc) override {
+        return createD3D11Shader(m_st, glslFragSrc, "psMain");
     }
     void destroyShader(ShaderId shader) override { destroyD3D11Shader(m_st, shader); }
     Str lastShaderError() const override { return m_st.lastShaderError; }

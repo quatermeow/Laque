@@ -6,7 +6,10 @@ namespace laque {
 
 u32 Context::beginNode(Id id, const Style& style) {
     ContextImpl& c = *m_impl;
-    Style st = style;
+    u32 idx = c.tree.push(id, NodeKind::Box, style);
+    if (idx == kInvalidIndex) return idx;
+    LayoutNode& n = c.tree.get(idx);
+    Style& st = n.style;
     if (!c.opacityStack.empty()) st.opacity *= c.opacityStack.back();
     if (!c.disabledStack.empty() && c.disabledStack.back()) {
         st.interactive = false;
@@ -15,13 +18,13 @@ u32 Context::beginNode(Id id, const Style& style) {
     }
     u8 curLayer = c.layerStack.empty() ? 0 : static_cast<u8>(c.layerStack.back());
     if (st.layer < curLayer) st.layer = curLayer;
-    u32 idx = c.tree.push(id, NodeKind::Box, st);
+    if (n.layer < st.layer) n.layer = st.layer;
     c.layerStack.push_back(st.layer);
-    if (idx != kInvalidIndex && (st.scrollX || st.scrollY) && id != kNoId) {
+    if ((st.scrollX || st.scrollY) && id != kNoId) {
         WidgetState* ws = c.states.find(id);
         if (ws) {
-            c.tree.get(idx).scrollX = ws->sx;
-            c.tree.get(idx).scrollY = ws->sy;
+            n.scrollX = ws->sx;
+            n.scrollY = ws->sy;
         }
     }
     return idx;
@@ -101,9 +104,11 @@ Response Context::box(const Style& style, const Fn& children) {
 }
 
 Response Context::row(Id id, const Style& style, const Fn& children) {
-    Style s = style;
-    s.dir = Dir::Row;
-    return box(id, s, children);
+    u32 idx = beginNode(id, style);
+    if (idx != kInvalidIndex) m_impl->tree.get(idx).style.dir = Dir::Row;
+    if (children) children();
+    endNode();
+    return queryResponse(id);
 }
 
 Response Context::row(Str key, const Style& style, const Fn& children) {
@@ -115,9 +120,11 @@ Response Context::row(const Style& style, const Fn& children) {
 }
 
 Response Context::col(Id id, const Style& style, const Fn& children) {
-    Style s = style;
-    s.dir = Dir::Col;
-    return box(id, s, children);
+    u32 idx = beginNode(id, style);
+    if (idx != kInvalidIndex) m_impl->tree.get(idx).style.dir = Dir::Col;
+    if (children) children();
+    endNode();
+    return queryResponse(id);
 }
 
 Response Context::col(Str key, const Style& style, const Fn& children) {
@@ -157,10 +164,20 @@ Response Context::gridBox(const Style& style, Span<const GridTrack> cols, Span<c
 }
 
 Response Context::scroll(Id id, const Style& style, const Fn& children) {
-    Style s = style;
-    s.scrollY = true;
-    s.clip = true;
-    return box(id, s, children);
+    u32 idx = beginNode(id, style);
+    if (idx != kInvalidIndex) {
+        Style& st = m_impl->tree.get(idx).style;
+        st.scrollY = true;
+        st.clip = true;
+        if (id != kNoId) {
+            if (WidgetState* ws = m_impl->states.find(id)) {
+                m_impl->tree.get(idx).scrollY = ws->sy;
+            }
+        }
+    }
+    if (children) children();
+    endNode();
+    return queryResponse(id);
 }
 
 Response Context::scroll(Str key, const Style& style, const Fn& children) {
